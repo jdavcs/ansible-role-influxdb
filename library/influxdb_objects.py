@@ -12,7 +12,7 @@ description:
     changes its password using O(admin_password_previous).
   - Creates databases and users, and keeps each listed user's password, admin
     flag and grants in line with the arguments. Users that are not listed are
-    left alone.
+    left alone, unless O(exclusive) is set.
   - Supports check mode and diff mode. Returns the list of changes (without
     passwords) in RV(changes).
 options:
@@ -74,6 +74,12 @@ options:
             description: READ, WRITE or ALL (any case).
             type: str
             required: true
+  exclusive:
+    description:
+      - Drop existing users that are not in O(users). O(admin_user) is never
+        dropped.
+    type: bool
+    default: false
 """
 
 RETURN = r"""
@@ -155,7 +161,8 @@ def normalize_users(admin_user, users):
     return result
 
 
-def plan(existing_users, existing_databases, current_grants, databases, users, bad_passwords):
+def plan(admin_user, existing_users, existing_databases, current_grants, databases, users, bad_passwords,
+         exclusive=False):
     """Work out the changes.
 
     existing_users: dict name -> admin (bool)
@@ -164,6 +171,7 @@ def plan(existing_users, existing_databases, current_grants, databases, users, b
     databases: list of databases to create
     users: normalize_users() result
     bad_passwords: names of existing users whose password was rejected
+    exclusive: drop existing users that are not listed (never admin_user)
 
     Returns a list of (description, query) tuples, in execution order.
     """
@@ -187,6 +195,11 @@ def plan(existing_users, existing_databases, current_grants, databases, users, b
                 actions.append(("make %s admin" % name, "GRANT ALL PRIVILEGES TO %s" % ident(name)))
             else:
                 actions.append(("remove admin from %s" % name, "REVOKE ALL PRIVILEGES FROM %s" % ident(name)))
+
+    if exclusive:
+        for name in sorted(existing_users):
+            if name != admin_user and name not in users:
+                actions.append(("drop user %s" % name, "DROP USER %s" % ident(name)))
 
     for name, user in users.items():
         if user["admin"] or user["grants"] is None:
@@ -277,6 +290,7 @@ def main():
             admin_password_previous=dict(type="str", no_log=True),
             databases=dict(type="list", elements="str", default=[]),
             users=dict(type="list", elements="dict", default=[], options=user_spec),
+            exclusive=dict(type="bool", default=False),
         ),
         supports_check_mode=True,
     )
@@ -299,7 +313,7 @@ def main():
             changes.append("create user %s (admin)" % admin)
             if module.check_mode:
                 # Nothing else can be read until the admin exists
-                changes.extend(desc for desc, _ in plan({}, [], {}, p["databases"], users, set()))
+                changes.extend(desc for desc, _ in plan(admin, {}, [], {}, p["databases"], users, set()))
                 finish()
             client.query("CREATE USER %s WITH PASSWORD %s WITH ALL PRIVILEGES" % (ident(admin), string(password)),
                          None, None)
@@ -361,8 +375,8 @@ def main():
                 current_grants[name] = dict(rows(client.query("SHOW GRANTS FOR %s" % ident(name), admin, password)))
 
         # Apply
-        for description, query in plan(existing_users, existing_databases, current_grants,
-                                       p["databases"], users, bad_passwords):
+        for description, query in plan(admin, existing_users, existing_databases, current_grants,
+                                       p["databases"], users, bad_passwords, p["exclusive"]):
             changes.append(description)
             if not module.check_mode:
                 client.query(query, admin, password)

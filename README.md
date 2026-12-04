@@ -25,6 +25,7 @@ which have a different API and access model).
 | influxdb_admin_password || yes |
 | influxdb_admin_password_previous || to change the admin password |
 | influxdb_users | `[]` ||
+| influxdb_users_exclusive | `false` ||
 | influxdb_databases | `[]` ||
 | influxdb_validate_certs | `true` ||
 | influxdb_ssl_certs |||
@@ -36,7 +37,9 @@ which have a different API and access model).
 The role creates `influxdb_admin_user` (an admin) and every user in
 `influxdb_users`, creates the databases in `influxdb_databases`, and keeps
 passwords, the admin flag and grants in line with the variables. Users that
-are not listed are left alone.
+are not listed are left alone, unless `influxdb_users_exclusive` is true: then
+they are dropped (except `influxdb_admin_user`). Run in check mode first
+(`--check --diff`) to see which users would be dropped.
 
 ```yaml
 influxdb_databases:

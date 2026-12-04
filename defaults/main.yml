@@ -25,6 +25,8 @@ influxdb_yum_repo_baseurl: https://repos.influxdata.com/stable/$basearch/main
 # grants: [{database, privilege: READ|WRITE|ALL}]}. The admin user
 # (influxdb_admin_user) is managed separately and need not be listed.
 influxdb_users: []
+# Drop InfluxDB users that are not in influxdb_users (never the admin user)
+influxdb_users_exclusive: false
 # Databases to create
 influxdb_databases: []
 # Set to the current admin password for one run to change it

@@ -64,3 +64,10 @@
         that:
           - _u['grafana'] | bool
           - not (_u['telegraf'] | bool)
+
+    - name: Assert exclusive mode dropped plain and kept the listed users
+      vars:
+        _names: "{{ _users.json.results[0].series[0]['values'] | map('first') | sort }}"
+      ansible.builtin.assert:
+        that:
+          - _names == ['admin', 'grafana', 'telegraf']

@@ -128,3 +128,38 @@
           - _not_admin is failed
           - "'plain is not an admin' in _not_admin.msg"
         fail_msg: "{{ [_wrong.msg, _both_wrong.msg, _not_admin.msg] }}"
+
+# The failure checks above left a user "plain" that is not in influxdb_users
+- name: Exclusive users in check mode
+  hosts: all
+  become: true
+  check_mode: true
+  vars: &changed_settings
+    influxdb_admin_password: new-admin-pw
+    _telegraf_pw: new-telegraf-pw
+    _telegraf_db: db2
+    _grafana_admin: true
+    influxdb_users_exclusive: true
+  tasks:
+    - name: Run the module in check mode
+      influxdb_objects:
+        admin_user: "{{ influxdb_admin_user }}"
+        admin_password: "{{ influxdb_admin_password }}"
+        databases: "{{ influxdb_databases }}"
+        users: "{{ influxdb_users }}"
+        exclusive: true
+      register: _check
+
+    - name: Assert check mode reports dropping only plain
+      ansible.builtin.assert:
+        that:
+          - _check.changes == ['drop user plain']
+
+- name: Converge with exclusive users
+  hosts: all
+  become: true
+  vars: *changed_settings
+  tasks:
+    - name: Include role
+      ansible.builtin.include_role:
+        name: "{{ lookup('ansible.builtin.env', 'MOLECULE_PROJECT_DIRECTORY') }}"

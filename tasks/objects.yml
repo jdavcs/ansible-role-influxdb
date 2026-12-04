@@ -20,3 +20,4 @@
     admin_password_previous: "{{ influxdb_admin_password_previous | default(omit) }}"
     databases: "{{ influxdb_databases }}"
     users: "{{ influxdb_users }}"
+    exclusive: "{{ influxdb_users_exclusive }}"

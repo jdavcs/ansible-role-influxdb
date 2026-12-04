@@ -67,9 +67,9 @@ class TestNormalizeUsers(unittest.TestCase):
 
 class TestPlan(unittest.TestCase):
     def plan(self, existing_users=None, existing_databases=(), current_grants=None, databases=(), users=(),
-             bad_passwords=()):
-        return plan(existing_users or {"admin": True}, list(existing_databases), current_grants or {},
-                    list(databases), normalize_users("admin", list(users)), set(bad_passwords))
+             bad_passwords=(), exclusive=False):
+        return plan("admin", existing_users or {"admin": True}, list(existing_databases), current_grants or {},
+                    list(databases), normalize_users("admin", list(users)), set(bad_passwords), exclusive)
 
     def test_nothing_to_do(self):
         actions = self.plan(
@@ -133,6 +133,21 @@ class TestPlan(unittest.TestCase):
     def test_unlisted_users_left_alone(self):
         actions = self.plan(existing_users={"admin": True, "stray": False})
         self.assertEqual(actions, [])
+
+    def test_exclusive_drops_unlisted_users(self):
+        actions = self.plan(existing_users={"admin": True, "t": False, "stray": False, "old-admin": True},
+                            users=[user("t")], exclusive=True)
+        self.assertEqual(queries(actions), ['DROP USER "old-admin"', 'DROP USER "stray"'])
+
+    def test_exclusive_never_drops_admin_user(self):
+        actions = self.plan(existing_users={"admin": True}, exclusive=True)
+        self.assertEqual(actions, [])
+
+    def test_exclusive_drops_before_grants(self):
+        actions = self.plan(existing_users={"admin": True, "t": False, "stray": False},
+                            existing_databases=["db"],
+                            users=[user("t", grants=[{"database": "db", "privilege": "READ"}])], exclusive=True)
+        self.assertEqual(queries(actions), ['DROP USER "stray"', 'GRANT READ ON "db" TO "t"'])
 
     def test_descriptions_have_no_passwords(self):
         actions = self.plan(existing_users={"admin": True, "t": False},
