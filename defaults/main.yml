@@ -5,6 +5,9 @@ influxdb_backup_configs: false
 influxdb_conf_dir: /etc/influxdb
 influxdb_var_dir: /var/lib/influxdb
 
+# Do not send usage statistics to usage.influxdata.com (every 24h)
+influxdb_reporting_disabled: true
+
 influxdb_auth_enabled: false
 influxdb_https_enabled: false
 

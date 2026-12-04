@@ -14,6 +14,24 @@
           - ansible_facts.services['influxdb.service'].state == 'running'
           - ansible_facts.services['influxdb.service'].status == 'enabled'
 
+    # Only the current run of the service: the package starts it once with
+    # its own config before the role writes influxdb.conf
+    - name: Log of the current InfluxDB run
+      ansible.builtin.shell: >-
+        set -o pipefail;
+        journalctl --no-pager -o cat
+        _SYSTEMD_INVOCATION_ID=$(systemctl show -p InvocationID --value influxdb)
+      args:
+        executable: /bin/bash
+      register: _journal
+      changed_when: false
+
+    - name: Assert no usage reporting to InfluxData
+      ansible.builtin.assert:
+        that:
+          - _journal.stdout is search('Listening on HTTP')  # the log is the right one
+          - _journal.stdout is not search('Sending usage statistics')
+
     - name: Ping
       ansible.builtin.uri:
         url: "{{ _uri }}/ping"
