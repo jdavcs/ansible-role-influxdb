@@ -83,3 +83,48 @@
         _grafana_admin: true
       ansible.builtin.include_role:
         name: "{{ lookup('ansible.builtin.env', 'MOLECULE_PROJECT_DIRECTORY') }}"
+
+- name: Failures give clear messages
+  hosts: all
+  become: true
+  tasks:
+    - name: Wrong admin password, no previous password
+      influxdb_objects:
+        admin_user: admin
+        admin_password: wrong-pw
+      register: _wrong
+      ignore_errors: true
+
+    - name: Wrong admin password and wrong previous password
+      influxdb_objects:
+        admin_user: admin
+        admin_password: wrong-pw
+        admin_password_previous: also-wrong
+      register: _both_wrong
+      ignore_errors: true
+
+    - name: Create a user that is not an admin
+      influxdb_objects:
+        admin_user: admin
+        admin_password: new-admin-pw
+        users:
+          - user_name: plain
+            user_password: plain-pw
+
+    - name: Log in as a user that is not an admin
+      influxdb_objects:
+        admin_user: plain
+        admin_password: plain-pw
+      register: _not_admin
+      ignore_errors: true
+
+    - name: Assert the messages
+      ansible.builtin.assert:
+        that:
+          - _wrong is failed
+          - "'set admin_password_previous' in _wrong.msg"
+          - _both_wrong is failed
+          - "'rejected both' in _both_wrong.msg"
+          - _not_admin is failed
+          - "'plain is not an admin' in _not_admin.msg"
+        fail_msg: "{{ [_wrong.msg, _both_wrong.msg, _not_admin.msg] }}"

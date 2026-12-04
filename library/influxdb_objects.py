@@ -88,9 +88,10 @@ changes:
 import base64
 import json
 
+from urllib.error import HTTPError
+from urllib.parse import urlencode
+
 from ansible.module_utils.basic import AnsibleModule
-from ansible.module_utils.six.moves.urllib.error import HTTPError
-from ansible.module_utils.six.moves.urllib.parse import urlencode
 from ansible.module_utils.urls import open_url
 
 PRIVILEGES = {"READ": "READ", "WRITE": "WRITE", "ALL": "ALL PRIVILEGES", "ALL PRIVILEGES": "ALL PRIVILEGES"}
@@ -316,6 +317,9 @@ def main():
                 password = previous  # read the rest with the password that works now
             else:
                 client.query("SET PASSWORD FOR %s = %s" % (ident(admin), string(p["admin_password"])), admin, previous)
+        elif status == 403:
+            # Logged in, but SHOW USERS needs admin privilege
+            module.fail_json(msg="admin_user %s is not an admin: %s" % (admin, error), changes=changes)
         elif status != 200:
             module.fail_json(msg="unexpected response from InfluxDB: HTTP %s: %s" % (status, error or body),
                              changes=changes)
@@ -323,7 +327,7 @@ def main():
         # Current state
         existing_users = dict(rows(client.query("SHOW USERS", admin, password)))
         if admin in existing_users and not existing_users[admin]:
-            module.fail_json(msg="admin_user %s exists but is not an admin" % admin, changes=changes)
+            module.fail_json(msg="admin_user %s is not an admin" % admin, changes=changes)
         if admin not in existing_users and "create user %s (admin)" % admin not in changes:
             # Authentication disabled: credentials are not checked, so the
             # admin may not exist yet

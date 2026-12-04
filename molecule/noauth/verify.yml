@@ -1,0 +1,49 @@
+---
+- name: Verify
+  hosts: all
+  become: true
+  tasks:
+    - name: Queries work without credentials
+      ansible.builtin.uri:
+        url: http://localhost:8086/query
+        method: POST
+        body_format: form-urlencoded
+        body:
+          q: SHOW USERS
+      register: _users
+
+    - name: Assert admin and telegraf exist with the right admin flags
+      vars:
+        _u: "{{ dict(_users.json.results[0].series[0]['values']) }}"
+      ansible.builtin.assert:
+        that:
+          - _u['admin'] | bool
+          - not (_u['telegraf'] | bool)
+
+    - name: Show telegraf grants
+      ansible.builtin.uri:
+        url: http://localhost:8086/query
+        method: POST
+        body_format: form-urlencoded
+        body:
+          q: SHOW GRANTS FOR telegraf
+      register: _grants
+
+    - name: Assert telegraf has WRITE on db1
+      ansible.builtin.assert:
+        that:
+          - dict(_grants.json.results[0].series[0]['values'])['db1'] == 'WRITE'
+
+    - name: Run the module again
+      influxdb_objects:
+        admin_user: "{{ influxdb_admin_user }}"
+        admin_password: "{{ influxdb_admin_password }}"
+        databases: "{{ influxdb_databases }}"
+        users: "{{ influxdb_users }}"
+      register: _module
+
+    - name: Assert no changes and a warning that passwords cannot be checked
+      ansible.builtin.assert:
+        that:
+          - _module is not changed
+          - _module.warnings | default([]) | select('search', 'authentication is disabled') | list | length == 1
