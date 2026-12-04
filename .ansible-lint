@@ -1,0 +1,4 @@
+---
+mock_modules:
+  # library/influxdb_objects.py, called directly in molecule/reconcile/converge.yml
+  - influxdb_objects

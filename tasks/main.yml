@@ -44,5 +44,5 @@
     state: started
     enabled: true
 
-- name: Include user management tasks
-  ansible.builtin.include_tasks: users.yml
+- name: Include database, user and grant tasks
+  ansible.builtin.include_tasks: objects.yml

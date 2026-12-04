@@ -1,6 +1,7 @@
 # InfluxDB
 
-Ansible role for installing and configuring InfluxDB.
+Ansible role for installing and configuring InfluxDB 1.x (not 2.x or 3.x,
+which have a different API and access model).
 
 ## Role Variables
 
@@ -25,7 +26,7 @@ Ansible role for installing and configuring InfluxDB.
 | influxdb_admin_password_previous || to change the admin password |
 | influxdb_users | `[]` ||
 | influxdb_databases | `[]` ||
-| influxdb_users_no_log | `true` ||
+| influxdb_validate_certs | `true` ||
 | influxdb_ssl_certs |||
 | influxdb_ssl_certificate || yes, if `influxdb_ssl_certs` is defined |
 | influxdb_ssl_certificate_key || yes, if `influxdb_ssl_certs` is defined |
@@ -64,6 +65,13 @@ influxdb_users:
   `influxdb_auth_enabled` is true (with auth off, every password is accepted).
 - To change the admin password, set the new `influxdb_admin_password` and,
   for one run, `influxdb_admin_password_previous` to the current one.
+- User names cannot contain `:`, and each user may be listed only once (the
+  admin user not at all).
+- The work is done by the module in `library/influxdb_objects.py`, which needs
+  nothing beyond Python on the target. It supports check mode and lists its
+  changes (without passwords) in its output and with `--diff`. Check mode
+  needs InfluxDB to be installed and running: on a new host, the role's first
+  run cannot be checked.
 
 ## Example Playbook
 

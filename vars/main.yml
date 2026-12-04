@@ -3,19 +3,3 @@ influxdb_service_name: influxdb
 
 __influxdb_http_port: "{{ influxdb_http_bind_address.split(':')[-1] }}"
 influxdb_http_service_uri: "{{ influxdb_http_protocol }}{{ influxdb_http_host }}:{{ __influxdb_http_port }}"
-
-# The admin user plus influxdb_users, each with an explicit admin flag
-__influxdb_admin_entry:
-  user_name: "{{ influxdb_admin_user }}"
-  user_password: "{{ influxdb_admin_password }}"
-  admin: true
-_influxdb_managed_users: >-
-  {{ [{'admin': false}] | product([__influxdb_admin_entry] + influxdb_users)
-     | map('list') | map('combine') | list }}
-# Non-admin users whose grants the role manages
-_influxdb_grant_users: >-
-  {{ _influxdb_managed_users | rejectattr('admin') | selectattr('grants', 'defined') | list }}
-
-# A single backslash, for escaping names and passwords in InfluxQL. Kept out
-# of Jinja string literals: how those treat backslashes varies.
-__influxdb_bs: '\'

@@ -12,6 +12,64 @@
       ansible.builtin.include_role:
         name: "{{ lookup('ansible.builtin.env', 'MOLECULE_PROJECT_DIRECTORY') }}"
 
+- name: Check mode with changed settings
+  hosts: all
+  become: true
+  check_mode: true
+  vars:
+    influxdb_admin_password: new-admin-pw
+    influxdb_admin_password_previous: old-admin-pw
+    _telegraf_pw: new-telegraf-pw
+    _telegraf_db: db2
+    _grafana_admin: true
+  tasks:
+    - name: Include role
+      ansible.builtin.include_role:
+        name: "{{ lookup('ansible.builtin.env', 'MOLECULE_PROJECT_DIRECTORY') }}"
+
+    # Same call as the role's, to inspect the result
+    - name: Run the module in check mode
+      influxdb_objects:
+        admin_user: "{{ influxdb_admin_user }}"
+        admin_password: "{{ influxdb_admin_password }}"
+        admin_password_previous: "{{ influxdb_admin_password_previous }}"
+        databases: "{{ influxdb_databases }}"
+        users: "{{ influxdb_users }}"
+      register: _check
+
+    - name: Assert check mode reports the changes
+      ansible.builtin.assert:
+        that:
+          - _check is changed
+          - _check.changes | sort == _expected | sort
+      vars:
+        _expected:
+          - set password for admin
+          - set password for telegraf
+          - make grafana admin
+          - grant WRITE on db2 to telegraf
+          - revoke WRITE on db1 from telegraf
+
+- name: Check mode changed nothing
+  hosts: all
+  become: true
+  tasks:
+    - name: Old passwords still work
+      ansible.builtin.uri:
+        url: http://localhost:8086/query
+        method: POST
+        body_format: form-urlencoded
+        body:
+          q: SHOW DATABASES
+        url_username: "{{ item.user }}"
+        url_password: "{{ item.password }}"
+        force_basic_auth: true
+      loop:
+        - {user: admin, password: old-admin-pw}
+        - {user: telegraf, password: old-telegraf-pw}
+      loop_control:
+        label: "{{ item.user }}"
+
 - name: Converge with changed settings
   hosts: all
   become: true

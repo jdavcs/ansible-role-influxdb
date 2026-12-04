@@ -29,5 +29,5 @@ influxdb_users: []
 influxdb_databases: []
 # Set to the current admin password for one run to change it
 # influxdb_admin_password_previous:
-# Hide user tasks' output (it contains passwords). Disable only to debug.
-influxdb_users_no_log: true
+# Verify the TLS certificate when the role talks to InfluxDB over https
+influxdb_validate_certs: true

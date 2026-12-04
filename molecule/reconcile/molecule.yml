@@ -21,6 +21,9 @@ platforms:
     pre_build_image: true
 provisioner:
   name: ansible
+  env:
+    # converge.yml also calls the role's module directly
+    ANSIBLE_LIBRARY: ${MOLECULE_PROJECT_DIRECTORY}/library
   inventory:
     group_vars:
       all:
