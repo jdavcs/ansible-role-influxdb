@@ -8,6 +8,15 @@ influxdb_var_dir: /var/lib/influxdb
 # Do not send usage statistics to usage.influxdata.com (every 24h)
 influxdb_reporting_disabled: true
 
+# HTTP access log (one line per request, to the journal). Off: on a busy
+# server it floods the logs
+influxdb_http_log_enabled: false
+# Log every query
+influxdb_query_log_enabled: false
+# Max size of the in-memory write cache per shard; writes are rejected when
+# it is full. InfluxDB's default
+influxdb_cache_max_memory_size: 1g
+
 influxdb_auth_enabled: false
 influxdb_https_enabled: false
 

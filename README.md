@@ -16,6 +16,9 @@ which have a different API and access model).
 | influxdb_conf_dir | `/etc/influxdb` ||
 | influxdb_var_dir | `/var/lib/influxdb` ||
 | influxdb_reporting_disabled | `true` ||
+| influxdb_http_log_enabled | `false` ||
+| influxdb_query_log_enabled | `false` ||
+| influxdb_cache_max_memory_size | `1g` ||
 | influxdb_auth_enabled | `false` ||
 | influxdb_https_enabled | `false` ||
 | influxdb_http_protocol | `http://` or `https://` ||

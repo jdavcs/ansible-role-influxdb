@@ -14,23 +14,18 @@
           - ansible_facts.services['influxdb.service'].state == 'running'
           - ansible_facts.services['influxdb.service'].status == 'enabled'
 
-    # Only the current run of the service: the package starts it once with
-    # its own config before the role writes influxdb.conf
-    - name: Log of the current InfluxDB run
-      ansible.builtin.shell: >-
-        set -o pipefail;
-        journalctl --no-pager -o cat
-        _SYSTEMD_INVOCATION_ID=$(systemctl show -p InvocationID --value influxdb)
-      args:
-        executable: /bin/bash
-      register: _journal
+    # Every run of the service, including the one the package may start on
+    # install: the role's config must be in place before that
+    - name: Log of all InfluxDB runs
+      ansible.builtin.command: journalctl --no-pager -o cat -u influxdb
+      register: _journal_all
       changed_when: false
 
-    - name: Assert no usage reporting to InfluxData
+    - name: Assert no usage reporting to InfluxData, ever
       ansible.builtin.assert:
         that:
-          - _journal.stdout is search('Listening on HTTP')  # the log is the right one
-          - _journal.stdout is not search('Sending usage statistics')
+          - _journal_all.stdout is search('Listening on HTTP')  # the log is the right one
+          - _journal_all.stdout is not search('Sending usage statistics')
 
     - name: Ping
       ansible.builtin.uri:
@@ -144,3 +139,21 @@
         url_password: "p'w \"q\" \\"
         force_basic_auth: true
         status_code: 204
+
+    # After the queries and writes above
+    - name: Log of the current InfluxDB run
+      ansible.builtin.shell: >-
+        set -o pipefail;
+        journalctl --no-pager -o cat
+        _SYSTEMD_INVOCATION_ID=$(systemctl show -p InvocationID --value influxdb)
+      args:
+        executable: /bin/bash
+      register: _journal
+      changed_when: false
+
+    - name: Assert no HTTP access log and no query log
+      ansible.builtin.assert:
+        that:
+          - _journal.stdout is search('Listening on HTTP')
+          - _journal.stdout is not search('\\[httpd\\]')
+          - _journal.stdout is not search('Executing query')

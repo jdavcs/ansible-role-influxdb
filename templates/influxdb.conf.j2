@@ -9,8 +9,8 @@ bind-address = "127.0.0.1:8088"
 [data]
   dir = "{{ influxdb_var_dir }}/data"
   wal-dir = "{{ influxdb_var_dir }}/wal"
-  query-log-enabled = true
-  cache-max-memory-size = "128m"
+  query-log-enabled = {{ influxdb_query_log_enabled | bool | lower }}
+  cache-max-memory-size = "{{ influxdb_cache_max_memory_size }}"
   cache-snapshot-memory-size = "32m"
   cache-snapshot-write-cold-duration = "1h"
   compact-full-write-cold-duration = "24h"
@@ -42,7 +42,7 @@ bind-address = "127.0.0.1:8088"
   enabled = true
   bind-address = "{{ influxdb_http_bind_address }}"
   auth-enabled = {{ influxdb_auth_enabled | ternary('true', 'false') }}
-  log-enabled = true
+  log-enabled = {{ influxdb_http_log_enabled | bool | lower }}
   write-tracing = false
   pprof-enabled = false
 {% if influxdb_ssl_certs is defined and influxdb_https_enabled %}
