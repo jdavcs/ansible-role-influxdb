@@ -5,12 +5,21 @@
     # Same keyring path as dj-wasabi.telegraf: apt refuses one repository URL
     # with conflicting Signed-By values, so a different path would break apt on
     # hosts that run both roles.
-    - name: Install InfluxData signing key
-      ansible.builtin.get_url:
+    # Fetched every run to pick up key rotations; written only if it differs.
+    # (get_url with force cannot tell in check mode, so it always reports a
+    # change there.)
+    - name: Fetch InfluxData signing key
+      ansible.builtin.uri:
         url: "{{ influxdb_repo_key_url }}"
+        return_content: true
+      register: _influxdb_repo_key
+      check_mode: false
+
+    - name: Install InfluxData signing key
+      ansible.builtin.copy:
+        content: "{{ _influxdb_repo_key.content }}"
         dest: /usr/share/keyrings/influxdata-archive.asc
         mode: "0644"
-        force: true  # pick up key rotations; changed only if the key differs
 
     - name: Add InfluxData apt repository
       ansible.builtin.copy:
