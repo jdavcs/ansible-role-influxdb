@@ -6,6 +6,10 @@ Ansible role for installing and configuring InfluxDB.
 
 | variable | default | required |
 |:---|:---|:---:|
+| influxdb_manage_repo | `true` ||
+| influxdb_repo_key_url | InfluxData archive key ||
+| influxdb_apt_repo_url | `https://repos.influxdata.com/debian` ||
+| influxdb_yum_repo_baseurl | `https://repos.influxdata.com/stable/$basearch/main` ||
 | influxdb_upgrade | `false` ||
 | influxdb_backup_configs | `false` ||
 | influxdb_conf_dir | `/etc/influxdb` ||

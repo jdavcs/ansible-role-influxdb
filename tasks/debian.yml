@@ -1,8 +1,35 @@
 ---
-# InfluxDB repository (influxdata) is configured by dj-wasabi.telegraf
+- name: Configure InfluxData apt repository
+  when: influxdb_manage_repo
+  block:
+    # Same keyring path as dj-wasabi.telegraf: apt refuses one repository URL
+    # with conflicting Signed-By values, so a different path would break apt on
+    # hosts that run both roles.
+    - name: Install InfluxData signing key
+      ansible.builtin.get_url:
+        url: "{{ influxdb_repo_key_url }}"
+        dest: /usr/share/keyrings/influxdata-archive.asc
+        mode: "0644"
+        force: true  # pick up key rotations; changed only if the key differs
 
+    - name: Add InfluxData apt repository
+      ansible.builtin.copy:
+        dest: /etc/apt/sources.list.d/influxdata.sources
+        mode: "0644"
+        content: |
+          Types: deb
+          URIs: {{ influxdb_apt_repo_url }}
+          Suites: stable
+          Components: main
+          Signed-By: /usr/share/keyrings/influxdata-archive.asc
+
+# curl: the package's systemd start script (influxd-systemd-start.sh) polls
+# /health with curl but the deb does not depend on it. Without curl the
+# service never leaves "activating" and the start times out.
 - name: Install InfluxDB
   ansible.builtin.apt:
-    name: influxdb
+    name:
+      - curl
+      - influxdb
     state: "{{ 'latest' if influxdb_upgrade else 'present' }}"
     update_cache: true

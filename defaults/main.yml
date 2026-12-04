@@ -12,3 +12,11 @@ influxdb_http_bind_address: ":8086"
 
 influxdb_http_protocol: "{{ influxdb_https_enabled | ternary('https://', 'http://') }}"
 influxdb_http_host: localhost
+
+# Configure the InfluxData package repository. Set to false if something else
+# manages it (e.g. a local mirror). Coexists with dj-wasabi.telegraf, which
+# configures the same repository under different names.
+influxdb_manage_repo: true
+influxdb_repo_key_url: https://repos.influxdata.com/influxdata-archive.key
+influxdb_apt_repo_url: https://repos.influxdata.com/debian
+influxdb_yum_repo_baseurl: https://repos.influxdata.com/stable/$basearch/main

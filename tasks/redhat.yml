@@ -1,8 +1,15 @@
 ---
-# InfluxDB repository (influxdata) is configured by dj-wasabi.telegraf
+- name: Add InfluxData yum repository
+  when: influxdb_manage_repo
+  ansible.builtin.yum_repository:
+    name: influxdata
+    description: InfluxData Repository - Stable
+    baseurl: "{{ influxdb_yum_repo_baseurl }}"
+    gpgkey: "{{ influxdb_repo_key_url }}"
+    gpgcheck: true
 
 - name: Install InfluxDB
-  ansible.builtin.yum:  # noqa: fqcn[action-core]
+  ansible.builtin.dnf:
     name: influxdb
     state: "{{ 'latest' if influxdb_upgrade else 'present' }}"
     update_cache: true
