@@ -1,67 +1,354 @@
 ---
-# Create at least one admin user
-- name: Create InfluxDB admin user
-  when: influxdb_admin_user is defined
+# Users, databases and grants over the InfluxDB 1.x HTTP API (no Python
+# dependencies on the target).
+#
+# InfluxQL quoting: identifiers go in double quotes, strings in single quotes,
+# both with backslash escapes. Every name and password passes through the
+# _name / _pw / _db task vars below before it is put in a query.
+#
+# Queries answer HTTP 200 even when a statement fails; the error is in
+# json.results[0].error, so every query task checks both.
+
+- name: Wait for the InfluxDB HTTP API
+  ansible.builtin.uri:
+    url: "{{ influxdb_http_service_uri }}/ping"
+    status_code: 204
+  register: _influxdb_ping
+  until: _influxdb_ping.status == 204
+  retries: 30
+  delay: 1
+  check_mode: false
+
+# 200: credentials work. 401: wrong password. 403 "create admin user first":
+# auth is on and no admin exists yet (first run).
+- name: Check admin credentials
   ansible.builtin.uri:
     url: "{{ influxdb_http_service_uri }}/query"
     method: POST
     body_format: form-urlencoded
     body:
-      q: "CREATE USER {{ influxdb_admin_user }} WITH PASSWORD '{{ influxdb_admin_password }}' WITH ALL PRIVILEGES"
+      q: SHOW USERS
     url_username: "{{ influxdb_admin_user }}"
     url_password: "{{ influxdb_admin_password }}"
-    status_code: 200
-  register: _influxdb_admin_create
-  no_log: true
+    force_basic_auth: true
+    status_code: [200, 401, 403]
+  register: _influxdb_admin_check
+  check_mode: false
 
-# Ensure user password is updated if user exists
-- name: Update InfluxDB admin user password
+- name: Create the admin user (first run)
   when:
-    - influxdb_admin_user is defined
-    - _influxdb_admin_create.json.results[0].error is defined
+    - _influxdb_admin_check.status == 403
+    - "'create admin user first' in (_influxdb_admin_check.json.error | default(''))"
+  vars:
+    _name: >-
+      {{ influxdb_admin_user | replace(__influxdb_bs, __influxdb_bs * 2) | replace('"', __influxdb_bs ~ '"') }}
+    _pw: >-
+      {{ influxdb_admin_password | replace(__influxdb_bs, __influxdb_bs * 2) | replace("'", __influxdb_bs ~ "'") }}
   ansible.builtin.uri:
     url: "{{ influxdb_http_service_uri }}/query"
     method: POST
     body_format: form-urlencoded
     body:
-      q: "ALTER USER {{ influxdb_admin_user }} WITH PASSWORD '{{ influxdb_admin_password }}'"
-    url_username: "{{ influxdb_admin_user }}"
-    url_password: "{{ influxdb_admin_password }}"
-    status_code: 200
-  no_log: true
+      q: >-
+        CREATE USER "{{ _name }}" WITH PASSWORD '{{ _pw }}' WITH ALL PRIVILEGES
+  register: _r
+  failed_when: _r.status != 200 or (_r.json.results | default([{}]))[0].error is defined
+  changed_when: true
+  no_log: "{{ influxdb_users_no_log }}"
 
-# Create regular users
-- name: Create InfluxDB users
-  when: influxdb_users is defined
+- name: Fail if the admin password is wrong and no previous password is given
+  when:
+    - _influxdb_admin_check.status == 401
+    - influxdb_admin_password_previous is not defined
+  ansible.builtin.fail:
+    msg: >-
+      InfluxDB rejected the password for {{ influxdb_admin_user }}. To change
+      the admin password, set influxdb_admin_password_previous to the current
+      one for one run.
+
+- name: Change the admin password (using influxdb_admin_password_previous)
+  when: _influxdb_admin_check.status == 401
+  vars:
+    _name: >-
+      {{ influxdb_admin_user | replace(__influxdb_bs, __influxdb_bs * 2) | replace('"', __influxdb_bs ~ '"') }}
+    _pw: >-
+      {{ influxdb_admin_password | replace(__influxdb_bs, __influxdb_bs * 2) | replace("'", __influxdb_bs ~ "'") }}
   ansible.builtin.uri:
     url: "{{ influxdb_http_service_uri }}/query"
     method: POST
     body_format: form-urlencoded
     body:
-      q: "CREATE USER {{ item.user_name }} WITH PASSWORD '{{ item.user_password }}'{{ ' WITH ALL PRIVILEGES' if item.admin | default(false) else '' }}"
+      q: >-
+        SET PASSWORD FOR "{{ _name }}" = '{{ _pw }}'
+    url_username: "{{ influxdb_admin_user }}"
+    url_password: "{{ influxdb_admin_password_previous }}"
+    force_basic_auth: true
+    status_code: [200, 401]
+  register: _r
+  failed_when: _r.status != 200 or (_r.json.results | default([{}]))[0].error is defined
+  changed_when: true
+  no_log: "{{ influxdb_users_no_log }}"
+
+- name: Fail on any other admin credential check result
+  when: _influxdb_admin_check.status not in [200, 401, 403]
+    or (_influxdb_admin_check.status == 403
+        and 'create admin user first' not in (_influxdb_admin_check.json.error | default('')))
+  ansible.builtin.fail:
+    msg: "Unexpected response from InfluxDB: {{ _influxdb_admin_check.json | default(_influxdb_admin_check.status) }}"
+
+# From here on the admin credentials work.
+
+- name: List users
+  ansible.builtin.uri:
+    url: "{{ influxdb_http_service_uri }}/query"
+    method: POST
+    body_format: form-urlencoded
+    body:
+      q: SHOW USERS
     url_username: "{{ influxdb_admin_user }}"
     url_password: "{{ influxdb_admin_password }}"
-    status_code: 200
-  loop: "{{ influxdb_users | default([]) }}"
+    force_basic_auth: true
+  register: _influxdb_show_users
+  failed_when: _influxdb_show_users.json.results[0].error is defined
+  check_mode: false
+
+- name: Reset per-run facts
+  ansible.builtin.set_fact:
+    # user name -> admin (bool)
+    _influxdb_existing_users: >-
+      {{ dict((_influxdb_show_users.json.results[0].series | default([{}]))[0].get('values', [])) }}
+    # user name -> {database: privilege}
+    _influxdb_current_grants: {}
+    # [[user, database], ...] grants to revoke
+    _influxdb_revokes: []
+
+- name: Create users
+  when: item.user_name not in _influxdb_existing_users
+  vars:
+    _name: >-
+      {{ item.user_name | replace(__influxdb_bs, __influxdb_bs * 2) | replace('"', __influxdb_bs ~ '"') }}
+    _pw: >-
+      {{ item.user_password | replace(__influxdb_bs, __influxdb_bs * 2) | replace("'", __influxdb_bs ~ "'") }}
+  ansible.builtin.uri:
+    url: "{{ influxdb_http_service_uri }}/query"
+    method: POST
+    body_format: form-urlencoded
+    body:
+      q: >-
+        CREATE USER "{{ _name }}" WITH PASSWORD '{{ _pw }}'{{ ' WITH ALL PRIVILEGES' if item.admin | bool else '' }}
+    url_username: "{{ influxdb_admin_user }}"
+    url_password: "{{ influxdb_admin_password }}"
+    force_basic_auth: true
+  loop: "{{ _influxdb_managed_users }}"
   loop_control:
     label: "{{ item.user_name }}"
-  register: _influxdb_users_create
-  no_log: true
+  register: _r
+  failed_when: _r.status != 200 or (_r.json.results | default([{}]))[0].error is defined
+  changed_when: true
+  no_log: "{{ influxdb_users_no_log }}"
 
-- name: Update InfluxDB user passwords
-  when:
-    - influxdb_users is defined
-    - item.json.results[0].error is defined
+# InfluxDB cannot show a password, only accept or reject it. With auth
+# disabled every password is accepted, so passwords are only updated while
+# auth is enabled.
+- name: Check passwords of existing users
+  when: item.user_name in _influxdb_existing_users
   ansible.builtin.uri:
     url: "{{ influxdb_http_service_uri }}/query"
     method: POST
     body_format: form-urlencoded
     body:
-      q: "ALTER USER {{ item.item.user_name }} WITH PASSWORD '{{ item.item.user_password }}'"
+      q: SHOW DATABASES
+    url_username: "{{ item.user_name }}"
+    url_password: "{{ item.user_password }}"
+    force_basic_auth: true
+    status_code: [200, 401]
+  loop: "{{ _influxdb_managed_users }}"
+  loop_control:
+    label: "{{ item.user_name }}"
+  register: _influxdb_password_check
+  check_mode: false
+  no_log: "{{ influxdb_users_no_log }}"
+
+- name: Update changed passwords
+  vars:
+    _name: >-
+      {{ item.user_name | replace(__influxdb_bs, __influxdb_bs * 2) | replace('"', __influxdb_bs ~ '"') }}
+    _pw: >-
+      {{ item.user_password | replace(__influxdb_bs, __influxdb_bs * 2) | replace("'", __influxdb_bs ~ "'") }}
+  ansible.builtin.uri:
+    url: "{{ influxdb_http_service_uri }}/query"
+    method: POST
+    body_format: form-urlencoded
+    body:
+      q: >-
+        SET PASSWORD FOR "{{ _name }}" = '{{ _pw }}'
     url_username: "{{ influxdb_admin_user }}"
     url_password: "{{ influxdb_admin_password }}"
-    status_code: 200
-  loop: "{{ _influxdb_users_create.results | default([]) }}"
+    force_basic_auth: true
+  loop: >-
+    {{ _influxdb_password_check.results | selectattr('status', 'defined')
+       | selectattr('status', 'eq', 401) | map(attribute='item') | list }}
+  loop_control:
+    label: "{{ item.user_name }}"
+  register: _r
+  failed_when: _r.status != 200 or (_r.json.results | default([{}]))[0].error is defined
+  changed_when: true
+  no_log: "{{ influxdb_users_no_log }}"
+
+- name: Set admin privilege of existing users
+  when:
+    - item.user_name in _influxdb_existing_users
+    - _influxdb_existing_users[item.user_name] | bool != item.admin | bool
+  vars:
+    _name: >-
+      {{ item.user_name | replace(__influxdb_bs, __influxdb_bs * 2) | replace('"', __influxdb_bs ~ '"') }}
+  ansible.builtin.uri:
+    url: "{{ influxdb_http_service_uri }}/query"
+    method: POST
+    body_format: form-urlencoded
+    body:
+      q: >-
+        {{ ('GRANT ALL PRIVILEGES TO "' if item.admin | bool else 'REVOKE ALL PRIVILEGES FROM "') ~ _name ~ '"' }}
+    url_username: "{{ influxdb_admin_user }}"
+    url_password: "{{ influxdb_admin_password }}"
+    force_basic_auth: true
+  loop: "{{ _influxdb_managed_users }}"
+  loop_control:
+    label: "{{ item.user_name }}"
+  register: _r
+  failed_when: _r.status != 200 or (_r.json.results | default([{}]))[0].error is defined
+  changed_when: true
+  no_log: "{{ influxdb_users_no_log }}"
+
+- name: List databases
+  ansible.builtin.uri:
+    url: "{{ influxdb_http_service_uri }}/query"
+    method: POST
+    body_format: form-urlencoded
+    body:
+      q: SHOW DATABASES
+    url_username: "{{ influxdb_admin_user }}"
+    url_password: "{{ influxdb_admin_password }}"
+    force_basic_auth: true
+  register: _influxdb_show_databases
+  failed_when: _influxdb_show_databases.json.results[0].error is defined
+  check_mode: false
+
+- name: Create databases
+  when: >-
+    item not in ((_influxdb_show_databases.json.results[0].series | default([{}]))[0].get('values', [])
+                 | map('first') | list)
+  vars:
+    _db: >-
+      {{ item | replace(__influxdb_bs, __influxdb_bs * 2) | replace('"', __influxdb_bs ~ '"') }}
+  ansible.builtin.uri:
+    url: "{{ influxdb_http_service_uri }}/query"
+    method: POST
+    body_format: form-urlencoded
+    body:
+      q: >-
+        CREATE DATABASE "{{ _db }}"
+    url_username: "{{ influxdb_admin_user }}"
+    url_password: "{{ influxdb_admin_password }}"
+    force_basic_auth: true
+  loop: "{{ influxdb_databases }}"
+  register: _r
+  failed_when: _r.status != 200 or (_r.json.results | default([{}]))[0].error is defined
+  changed_when: true
+
+# Grants are managed only for non-admin users that have a grants list (an
+# empty list revokes everything). Users without one are left alone.
+- name: List grants
+  vars:
+    _name: >-
+      {{ item.user_name | replace(__influxdb_bs, __influxdb_bs * 2) | replace('"', __influxdb_bs ~ '"') }}
+  ansible.builtin.uri:
+    url: "{{ influxdb_http_service_uri }}/query"
+    method: POST
+    body_format: form-urlencoded
+    body:
+      q: >-
+        SHOW GRANTS FOR "{{ _name }}"
+    url_username: "{{ influxdb_admin_user }}"
+    url_password: "{{ influxdb_admin_password }}"
+    force_basic_auth: true
+  loop: "{{ _influxdb_grant_users }}"
+  loop_control:
+    label: "{{ item.user_name }}"
+  register: _influxdb_show_grants
+  # A user created in check mode does not exist yet
+  failed_when: >-
+    _influxdb_show_grants.json.results[0].error is defined
+    and not (ansible_check_mode and 'user not found' in _influxdb_show_grants.json.results[0].error)
+  check_mode: false
+  no_log: "{{ influxdb_users_no_log }}"
+
+- name: Collect current grants and grants to revoke
+  vars:
+    _current: >-
+      {{ dict((item.json.results[0].series | default([{}]))[0].get('values', [])) }}
+    _desired_dbs: "{{ item.item.grants | map(attribute='database') | list }}"
+  ansible.builtin.set_fact:
+    _influxdb_current_grants: >-
+      {{ _influxdb_current_grants | combine({item.item.user_name: _current}) }}
+    _influxdb_revokes: >-
+      {{ _influxdb_revokes + ([item.item.user_name]
+         | product(_current | dict2items | rejectattr('value', 'eq', 'NO PRIVILEGES')
+                   | map(attribute='key') | reject('in', _desired_dbs) | list)
+         | map('list') | list) }}
+  loop: "{{ _influxdb_show_grants.results }}"
   loop_control:
     label: "{{ item.item.user_name }}"
-  no_log: true
+  no_log: "{{ influxdb_users_no_log }}"
+
+- name: Grant privileges
+  when: >-
+    (_influxdb_current_grants[item.0.user_name] | default({}))[item.1.database]
+    | default('NO PRIVILEGES') != _privilege
+  vars:
+    _privilege: >-
+      {{ {'ALL': 'ALL PRIVILEGES'}.get(item.1.privilege | upper, item.1.privilege | upper) }}
+    _name: >-
+      {{ item.0.user_name | replace(__influxdb_bs, __influxdb_bs * 2) | replace('"', __influxdb_bs ~ '"') }}
+    _db: >-
+      {{ item.1.database | replace(__influxdb_bs, __influxdb_bs * 2) | replace('"', __influxdb_bs ~ '"') }}
+  ansible.builtin.uri:
+    url: "{{ influxdb_http_service_uri }}/query"
+    method: POST
+    body_format: form-urlencoded
+    body:
+      q: >-
+        GRANT {{ _privilege }} ON "{{ _db }}" TO "{{ _name }}"
+    url_username: "{{ influxdb_admin_user }}"
+    url_password: "{{ influxdb_admin_password }}"
+    force_basic_auth: true
+  loop: "{{ _influxdb_grant_users | subelements('grants') }}"
+  loop_control:
+    label: "{{ item.0.user_name }}: {{ item.1.privilege }} on {{ item.1.database }}"
+  register: _r
+  failed_when: _r.status != 200 or (_r.json.results | default([{}]))[0].error is defined
+  changed_when: true
+  no_log: "{{ influxdb_users_no_log }}"
+
+- name: Revoke privileges not in grants
+  vars:
+    _name: >-
+      {{ item.0 | replace(__influxdb_bs, __influxdb_bs * 2) | replace('"', __influxdb_bs ~ '"') }}
+    _db: >-
+      {{ item.1 | replace(__influxdb_bs, __influxdb_bs * 2) | replace('"', __influxdb_bs ~ '"') }}
+  ansible.builtin.uri:
+    url: "{{ influxdb_http_service_uri }}/query"
+    method: POST
+    body_format: form-urlencoded
+    body:
+      q: >-
+        REVOKE ALL ON "{{ _db }}" FROM "{{ _name }}"
+    url_username: "{{ influxdb_admin_user }}"
+    url_password: "{{ influxdb_admin_password }}"
+    force_basic_auth: true
+  loop: "{{ _influxdb_revokes }}"
+  loop_control:
+    label: "{{ item.0 }}: {{ item.1 }}"
+  register: _r
+  failed_when: _r.status != 200 or (_r.json.results | default([{}]))[0].error is defined
+  changed_when: true

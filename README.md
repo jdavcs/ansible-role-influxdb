@@ -22,10 +22,48 @@ Ansible role for installing and configuring InfluxDB.
 | influxdb_http_service_uri | protocol + host + bind_address ||
 | influxdb_admin_user || yes|
 | influxdb_admin_password || yes |
-| influxdb_users |||
+| influxdb_admin_password_previous || to change the admin password |
+| influxdb_users | `[]` ||
+| influxdb_databases | `[]` ||
+| influxdb_users_no_log | `true` ||
 | influxdb_ssl_certs |||
 | influxdb_ssl_certificate || yes, if `influxdb_ssl_certs` is defined |
 | influxdb_ssl_certificate_key || yes, if `influxdb_ssl_certs` is defined |
+
+## Users, databases and grants
+
+The role creates `influxdb_admin_user` (an admin) and every user in
+`influxdb_users`, creates the databases in `influxdb_databases`, and keeps
+passwords, the admin flag and grants in line with the variables. Users that
+are not listed are left alone.
+
+```yaml
+influxdb_databases:
+  - telegraf
+influxdb_users:
+  - user_name: telegraf
+    user_password: "{{ vault_influxdb_telegraf_password }}"
+    grants:
+      - database: telegraf
+        privilege: WRITE      # READ, WRITE or ALL
+  - user_name: grafana
+    user_password: "{{ vault_influxdb_grafana_password }}"
+    grants:
+      - database: telegraf
+        privilege: READ
+  - user_name: ops
+    user_password: "{{ vault_influxdb_ops_password }}"
+    admin: true
+```
+
+- `grants` lists all of a user's privileges: any others are revoked, and an
+  empty list revokes all of them. Without `grants`, a user's privileges are
+  not touched. Grants are ignored for admin users.
+- InfluxDB cannot show a password, only accept or reject it, so the role logs
+  in as each user to check it. Passwords are updated only while
+  `influxdb_auth_enabled` is true (with auth off, every password is accepted).
+- To change the admin password, set the new `influxdb_admin_password` and,
+  for one run, `influxdb_admin_password_previous` to the current one.
 
 ## Example Playbook
 

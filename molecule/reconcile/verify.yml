@@ -1,0 +1,66 @@
+---
+- name: Verify
+  hosts: all
+  become: true
+  vars:
+    _uri: "http://localhost:8086"
+    _checks:
+      - {user: admin, password: new-admin-pw, status: 200}
+      - {user: admin, password: old-admin-pw, status: 401}
+      - {user: telegraf, password: new-telegraf-pw, status: 200}
+      - {user: telegraf, password: old-telegraf-pw, status: 401}
+  tasks:
+    - name: Only the new passwords work
+      ansible.builtin.uri:
+        url: "{{ _uri }}/query"
+        method: POST
+        body_format: form-urlencoded
+        body:
+          q: SHOW DATABASES
+        url_username: "{{ item.user }}"
+        url_password: "{{ item.password }}"
+        force_basic_auth: true
+        status_code: "{{ item.status }}"
+      loop: "{{ _checks }}"
+      loop_control:
+        label: "{{ item.user }} / {{ item.password }} -> {{ item.status }}"
+
+    - name: Show telegraf grants
+      ansible.builtin.uri:
+        url: "{{ _uri }}/query"
+        method: POST
+        body_format: form-urlencoded
+        body:
+          q: SHOW GRANTS FOR telegraf
+        url_username: admin
+        url_password: new-admin-pw
+        force_basic_auth: true
+      register: _grants
+
+    - name: Assert the telegraf grant moved from db1 to db2
+      vars:
+        _g: "{{ dict(_grants.json.results[0].series[0]['values']) }}"
+      ansible.builtin.assert:
+        that:
+          - _g['db1'] == 'NO PRIVILEGES'
+          - _g['db2'] == 'WRITE'
+
+    - name: Show users
+      ansible.builtin.uri:
+        url: "{{ _uri }}/query"
+        method: POST
+        body_format: form-urlencoded
+        body:
+          q: SHOW USERS
+        url_username: admin
+        url_password: new-admin-pw
+        force_basic_auth: true
+      register: _users
+
+    - name: Assert grafana is now admin, telegraf is not
+      vars:
+        _u: "{{ dict(_users.json.results[0].series[0]['values']) }}"
+      ansible.builtin.assert:
+        that:
+          - _u['grafana'] | bool
+          - not (_u['telegraf'] | bool)

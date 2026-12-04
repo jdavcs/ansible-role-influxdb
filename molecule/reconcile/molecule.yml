@@ -1,0 +1,52 @@
+---
+# Runs the role twice with different settings and verifies that the second
+# run applied them: new passwords (admin and a regular user), a grant moved
+# to another database, a user made admin. Single platform: the logic under
+# test is the HTTP API, not the OS. No idempotence step: the converge
+# playbook changes settings by design.
+dependency:
+  name: galaxy
+  options:
+    requirements-file: ${MOLECULE_PROJECT_DIRECTORY}/molecule/default/collections.yml
+driver:
+  name: docker
+platforms:
+  - name: influxdb-reconcile-ubuntu2404
+    image: geerlingguy/docker-ubuntu2404-ansible:latest
+    command: ""
+    privileged: true
+    cgroupns_mode: host
+    volumes:
+      - /sys/fs/cgroup:/sys/fs/cgroup:rw
+    pre_build_image: true
+provisioner:
+  name: ansible
+  inventory:
+    group_vars:
+      all:
+        influxdb_auth_enabled: true
+        influxdb_admin_user: admin
+        influxdb_databases: [db1, db2]
+        influxdb_users:
+          - user_name: telegraf
+            user_password: "{{ _telegraf_pw }}"
+            grants:
+              - database: "{{ _telegraf_db }}"
+                privilege: WRITE
+          - user_name: grafana
+            user_password: grafana-pw
+            admin: "{{ _grafana_admin }}"
+            grants:
+              - database: db1
+                privilege: READ
+verifier:
+  name: ansible
+scenario:
+  test_sequence:
+    - dependency
+    - destroy
+    - syntax
+    - create
+    - converge
+    - verify
+    - destroy

@@ -20,3 +20,14 @@ influxdb_manage_repo: true
 influxdb_repo_key_url: https://repos.influxdata.com/influxdata-archive.key
 influxdb_apt_repo_url: https://repos.influxdata.com/debian
 influxdb_yum_repo_baseurl: https://repos.influxdata.com/stable/$basearch/main
+
+# Users: list of {user_name, user_password, admin (default false),
+# grants: [{database, privilege: READ|WRITE|ALL}]}. The admin user
+# (influxdb_admin_user) is managed separately and need not be listed.
+influxdb_users: []
+# Databases to create
+influxdb_databases: []
+# Set to the current admin password for one run to change it
+# influxdb_admin_password_previous:
+# Hide user tasks' output (it contains passwords). Disable only to debug.
+influxdb_users_no_log: true

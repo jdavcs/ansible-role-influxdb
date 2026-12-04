@@ -46,11 +46,25 @@ provisioner:
         influxdb_auth_enabled: true
         influxdb_admin_user: admin
         influxdb_admin_password: "molecule-admin-pw"
+        influxdb_databases:
+          - telegraf
         influxdb_users:
           - user_name: telegraf
             user_password: "molecule-telegraf-pw"
+            grants:
+              - database: telegraf
+                privilege: WRITE
           - user_name: grafana
             user_password: "molecule-grafana-pw"
+            grants:
+              - database: telegraf
+                privilege: READ
+          # quoting: InfluxQL special characters in name and password
+          - user_name: "o'brien \"q\" \\"
+            user_password: "p'w \"q\" \\"
+            grants:
+              - database: telegraf
+                privilege: all
 verifier:
   name: ansible
 scenario:

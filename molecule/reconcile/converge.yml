@@ -1,0 +1,27 @@
+---
+- name: Converge with initial settings
+  hosts: all
+  become: true
+  tasks:
+    - name: Include role
+      vars:
+        influxdb_admin_password: old-admin-pw
+        _telegraf_pw: old-telegraf-pw
+        _telegraf_db: db1
+        _grafana_admin: false
+      ansible.builtin.include_role:
+        name: "{{ lookup('ansible.builtin.env', 'MOLECULE_PROJECT_DIRECTORY') }}"
+
+- name: Converge with changed settings
+  hosts: all
+  become: true
+  tasks:
+    - name: Include role
+      vars:
+        influxdb_admin_password: new-admin-pw
+        influxdb_admin_password_previous: old-admin-pw
+        _telegraf_pw: new-telegraf-pw
+        _telegraf_db: db2
+        _grafana_admin: true
+      ansible.builtin.include_role:
+        name: "{{ lookup('ansible.builtin.env', 'MOLECULE_PROJECT_DIRECTORY') }}"

@@ -61,3 +61,68 @@
         url_password: molecule-telegraf-pw
         force_basic_auth: true
         status_code: 200
+
+    - name: Database exists
+      ansible.builtin.uri:
+        url: "{{ _uri }}/query"
+        method: POST
+        body_format: form-urlencoded
+        body:
+          q: SHOW DATABASES
+        url_username: "{{ influxdb_admin_user }}"
+        url_password: "{{ influxdb_admin_password }}"
+        force_basic_auth: true
+      register: _dbs
+
+    - name: Assert database exists
+      ansible.builtin.assert:
+        that:
+          - "'telegraf' in (_dbs.json.results[0].series[0]['values'] | map('first') | list)"
+
+    - name: User with WRITE grant can write
+      ansible.builtin.uri:
+        url: "{{ _uri }}/write?db=telegraf"
+        method: POST
+        body: "molecule_test value=1"
+        url_username: telegraf
+        url_password: molecule-telegraf-pw
+        force_basic_auth: true
+        status_code: 204
+
+    - name: User with READ grant can read
+      ansible.builtin.uri:
+        url: "{{ _uri }}/query?db=telegraf"
+        method: POST
+        body_format: form-urlencoded
+        body:
+          q: SELECT * FROM molecule_test
+        url_username: grafana
+        url_password: molecule-grafana-pw
+        force_basic_auth: true
+      register: _read
+
+    - name: Assert read returned data, not an authorization error
+      ansible.builtin.assert:
+        that:
+          - _read.json.results[0].error is not defined
+          - _read.json.results[0].series is defined
+
+    - name: User with READ grant cannot write
+      ansible.builtin.uri:
+        url: "{{ _uri }}/write?db=telegraf"
+        method: POST
+        body: "molecule_test value=2"
+        url_username: grafana
+        url_password: molecule-grafana-pw
+        force_basic_auth: true
+        status_code: 403
+
+    - name: User with quotes and backslashes in name and password can log in and write
+      ansible.builtin.uri:
+        url: "{{ _uri }}/write?db=telegraf"
+        method: POST
+        body: "molecule_test value=3"
+        url_username: "o'brien \"q\" \\"
+        url_password: "p'w \"q\" \\"
+        force_basic_auth: true
+        status_code: 204
