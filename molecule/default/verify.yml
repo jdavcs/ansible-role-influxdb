@@ -1,0 +1,63 @@
+---
+- name: Verify
+  hosts: all
+  become: true
+  vars:
+    _uri: "http://localhost:8086"
+  tasks:
+    - name: Service is running and enabled
+      ansible.builtin.service_facts:
+
+    - name: Assert service state
+      ansible.builtin.assert:
+        that:
+          - ansible_facts.services['influxdb.service'].state == 'running'
+          - ansible_facts.services['influxdb.service'].status == 'enabled'
+
+    - name: Ping
+      ansible.builtin.uri:
+        url: "{{ _uri }}/ping"
+        status_code: 204
+
+    - name: Query without credentials is rejected
+      ansible.builtin.uri:
+        url: "{{ _uri }}/query"
+        method: POST
+        body_format: form-urlencoded
+        body:
+          q: SHOW DATABASES
+        status_code: 401
+
+    - name: Admin can list users
+      ansible.builtin.uri:
+        url: "{{ _uri }}/query"
+        method: POST
+        body_format: form-urlencoded
+        body:
+          q: SHOW USERS
+        url_username: "{{ influxdb_admin_user }}"
+        url_password: "{{ influxdb_admin_password }}"
+        force_basic_auth: true
+        status_code: 200
+      register: _users
+
+    - name: Assert users exist
+      vars:
+        _names: "{{ _users.json.results[0].series[0]['values'] | map('first') | list }}"
+      ansible.builtin.assert:
+        that:
+          - influxdb_admin_user in _names
+          - "'telegraf' in _names"
+          - "'grafana' in _names"
+
+    - name: Regular user can authenticate
+      ansible.builtin.uri:
+        url: "{{ _uri }}/query"
+        method: POST
+        body_format: form-urlencoded
+        body:
+          q: SHOW DATABASES
+        url_username: telegraf
+        url_password: molecule-telegraf-pw
+        force_basic_auth: true
+        status_code: 200
