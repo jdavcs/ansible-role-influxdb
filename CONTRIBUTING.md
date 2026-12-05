@@ -45,7 +45,11 @@ run `molecule reset -s <name>`.
 
 - `library/influxdb_objects.py`: module that manages users, databases,
   grants and retention over the HTTP API (stdlib only on the target). Its
-  decisions are in `plan()`, which the unit tests cover without a server.
+  decisions are in `plan()`, which `tests/unit/test_influxdb_objects.py`
+  covers with the HTTP client. `tests/unit/test_main.py` runs the whole
+  module against a fake InfluxDB that applies the statements the module
+  sends and can lose or garble a response: extend the fake when the module
+  sends a new kind of statement.
 - `tasks/objects.yml`: calls the module.
 - Molecule playbooks that call the module directly find it through
   `ANSIBLE_LIBRARY` (set in their `molecule.yml`); `.ansible-lint` lists it
