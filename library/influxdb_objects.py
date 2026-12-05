@@ -113,6 +113,7 @@ uncertain:
 import base64
 import json
 import re
+import socket
 import traceback
 
 from urllib.error import HTTPError
@@ -409,6 +410,8 @@ class Client(object):
         body = json_object(raw)
         if body is None:
             body = {"error": shorten(text(raw).strip()) if raw else "empty response"}
+        elif "error" in body and not isinstance(body["error"], str):
+            body["error"] = shorten(body["error"])  # callers search it
         return status, body
 
     def send(self, path, query, user, password, method):
@@ -425,11 +428,21 @@ class Client(object):
                 method=method,
                 headers=headers,
                 timeout=30,
+                # The API is on this host: a proxy from the environment would
+                # get the credentials, and InfluxDB does not redirect
+                use_proxy=False,
+                follow_redirects="none",
             )
             status, body = response.getcode(), response.read()
         except HTTPError as e:
-            status, body = e.code, e.read()
-        except Exception as e:  # connection refused, timeout, TLS errors, ...
+            try:
+                status, body = e.code, e.read()
+            except Exception as read_error:
+                raise UnknownOutcome("HTTP %s from %s, then: %s" % (e.code, self.url, read_error))
+        except Exception as e:
+            if not_sent(e):
+                raise InfluxDBError("cannot reach %s: %s" % (self.url, e))
+            # timeout, reset connection, ...: the request may have arrived
             raise UnknownOutcome("no response from %s: %s" % (self.url, e))
         return status, body
 
@@ -441,9 +454,11 @@ class Client(object):
         status, raw = self.send("/query", query, user, password, "POST")
         body = json_object(raw)
         if status != 200:
-            if body is not None and isinstance(body.get("error"), str):
-                raise InfluxDBError("HTTP %s: %s" % (status, shorten(body["error"])))
-            # e.g. a proxy's 502 or 504: InfluxDB may have run the statement
+            error = body.get("error") if body is not None else None
+            if 400 <= status < 500 and isinstance(error, str) and error:
+                raise InfluxDBError("HTTP %s: %s" % (status, shorten(error)))
+            # A 5xx (e.g. a proxy's 502 or 504) or a response that does not
+            # say why: InfluxDB may have run the statement
             raise UnknownOutcome("unexpected response from InfluxDB: HTTP %s: %s"
                                  % (status, shorten(text(raw).strip() or "empty response")))
         results = (body or {}).get("results")
@@ -466,17 +481,18 @@ def text(raw):
 
 
 def json_object(raw):
-    """A response body's JSON object, or None if it holds something else.
-    A non-string "error" is made a string: callers search it."""
+    """A response body's JSON object, or None if it holds something else."""
     try:
         data = json.loads(text(raw)) if raw else None
     except ValueError:
         return None
-    if not isinstance(data, dict):
-        return None
-    if "error" in data and not isinstance(data["error"], str):
-        data["error"] = shorten(data["error"])
-    return data
+    return data if isinstance(data, dict) else None
+
+
+def not_sent(error):
+    """Whether a request failed before anything was sent."""
+    reason = getattr(error, "reason", error)
+    return isinstance(reason, (ConnectionRefusedError, socket.gaierror))
 
 
 def apply(client, statements, applied):
@@ -534,6 +550,9 @@ def main():
     # refused plan changes nothing: (description, query, login user, login password)
     admin_queries = []
 
+    def fail(msg, **extra):
+        module.fail_json(msg=msg, changed=bool(applied), changes=applied, **extra)
+
     def finish(**extra):
         diff = {"prepared": "\n".join(changes) + "\n"} if changes else {}
         module.exit_json(changed=bool(changes), changes=changes, diff=diff, **extra)
@@ -556,18 +575,22 @@ def main():
                 changes.extend(desc for desc, _ in plan(admin, {}, [], {}, databases, users, set(),
                                                         check_grants=False))
                 finish()
-            client.query("CREATE USER %s WITH PASSWORD %s WITH ALL PRIVILEGES" % (ident(admin), string(password)),
-                         None, None)
-            applied.append("create user %s (admin)" % admin)
+            apply(client, [("create user %s (admin)" % admin,
+                            "CREATE USER %s WITH PASSWORD %s WITH ALL PRIVILEGES" % (ident(admin), string(password)),
+                            None, None)], applied)
         elif status == 401:
             previous = p["admin_password_previous"]
             if previous is None:
-                module.fail_json(msg="InfluxDB rejected the password for %s. To change the admin password, set "
-                                     "admin_password_previous to the current one." % admin, changes=applied)
+                fail("InfluxDB rejected the password for %s. To change the admin password, set "
+                     "admin_password_previous to the current one." % admin)
             status, body = client.request("/query", "SHOW USERS", admin, previous)
-            if status != 200:
-                module.fail_json(msg="InfluxDB rejected both admin_password and admin_password_previous for %s"
-                                     % admin, changes=applied)
+            if status == 401:
+                fail("InfluxDB rejected both admin_password and admin_password_previous for %s" % admin)
+            elif status == 403:
+                fail("admin_user %s is not an admin: %s" % (admin, body.get("error", "")))
+            elif status != 200:
+                raise InfluxDBError("unexpected response from InfluxDB, checking admin_password_previous: HTTP %s: %s"
+                                    % (status, shorten(body.get("error", body))))
             changes.append("set password for %s" % admin)
             admin_queries.append(("set password for %s" % admin,
                                   "SET PASSWORD FOR %s = %s" % (ident(admin), string(p["admin_password"])),
@@ -575,15 +598,14 @@ def main():
             password = previous  # read the rest with the password that works now
         elif status == 403:
             # Logged in, but SHOW USERS needs admin privilege
-            module.fail_json(msg="admin_user %s is not an admin: %s" % (admin, error), changes=applied)
+            fail("admin_user %s is not an admin: %s" % (admin, error))
         elif status != 200:
-            module.fail_json(msg="unexpected response from InfluxDB: HTTP %s: %s"
-                                 % (status, shorten(error or body)), changes=applied)
+            fail("unexpected response from InfluxDB: HTTP %s: %s" % (status, shorten(error or body)))
 
         # Current state
         existing_users = dict(rows(client.query("SHOW USERS", admin, password)))
         if admin in existing_users and not existing_users[admin]:
-            module.fail_json(msg="admin_user %s is not an admin" % admin, changes=applied)
+            fail("admin_user %s is not an admin" % admin)
         if admin not in existing_users and "create user %s (admin)" % admin not in changes:
             # Authentication disabled: credentials are not checked, so the
             # admin may not exist yet
@@ -593,8 +615,15 @@ def main():
                                   % (ident(admin), string(password)), admin, password))
         existing_databases = [r[0] for r in rows(client.query("SHOW DATABASES", admin, password))]
 
-        auth_status, _ = client.request("/query", "SHOW DATABASES")
-        auth_enabled = auth_status == 401
+        auth_status, auth_body = client.request("/query", "SHOW DATABASES")
+        if auth_status == 401:
+            auth_enabled = True
+        elif auth_status == 200 and isinstance(auth_body.get("results"), list):
+            auth_enabled = False
+        else:
+            # Not "disabled": that would skip the password checks
+            raise InfluxDBError("unexpected response from InfluxDB, checking whether authentication is enabled: "
+                                "HTTP %s: %s" % (auth_status, shorten(auth_body.get("error", auth_body))))
         warnings = []
         bad_passwords = set()
         for name, user in users.items():
@@ -640,12 +669,11 @@ def main():
             module.warn(warning)
         finish()
     except MayHaveApplied as e:
-        module.fail_json(msg=str(e), changes=applied, uncertain=[e.description])
+        fail(str(e), uncertain=[e.description])
     except (InfluxDBError, ValueError) as e:
-        module.fail_json(msg=str(e), changes=applied)
+        fail(str(e))
     except Exception as e:  # a response of an unexpected shape, or a bug: still report what was applied
-        module.fail_json(msg="unexpected error: %s: %s" % (type(e).__name__, e), changes=applied,
-                         exception=traceback.format_exc())
+        fail("unexpected error: %s: %s" % (type(e).__name__, e), exception=traceback.format_exc())
 
 
 if __name__ == "__main__":

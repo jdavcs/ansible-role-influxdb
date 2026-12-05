@@ -2,6 +2,8 @@
 - name: Wait for the InfluxDB HTTP API
   ansible.builtin.uri:
     url: "{{ __influxdb_http_service_uri }}/ping"
+    # The API is on this host: no proxy from the environment
+    use_proxy: false
     status_code: 204
   register: _influxdb_ping
   until: _influxdb_ping.status == 204

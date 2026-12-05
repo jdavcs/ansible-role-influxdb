@@ -78,9 +78,13 @@ Changes since 0.1. The role is for InfluxDB 1.x.
   are not in `influxdb_databases`, line breaks in names and passwords, empty
   names, a `shard_duration` under 1h.
 - Check mode and diff mode for users, databases and grants. A run that is
-  refused changes nothing; a run that fails reports the changes it applied,
-  also when InfluxDB, or a proxy in front of it, sends an unexpected response.
-  A change whose response was lost is listed in `uncertain`.
+  refused changes nothing; a run that fails reports the changes it applied
+  (and `changed` if there are any), also when InfluxDB, or a proxy in front of
+  it, sends an unexpected response. A change whose response was lost (a
+  timeout, a 5xx) is listed in `uncertain`; one that was never sent
+  (connection refused) is not.
+- The role reaches the API directly: an `http_proxy` in the environment,
+  which would see the credentials, is ignored.
 
 ### Fixed
 

@@ -72,14 +72,16 @@ class FakeInfluxDB(object):
     def add_database(self, name, duration="0s", shard="168h0m0s"):
         self.databases[name] = ["autogen", duration, shard]
 
-    def fault(self, pattern, status=None, body=b"", applied=False, error=None):
-        """The next statement matching pattern gets this response instead:
-        (status, body), or error raised. applied: run the statement first."""
-        self.faults.append((re.compile(pattern), status, body, applied, error))
+    def fault(self, pattern, status=None, body=b"", applied=False, error=None, **login):
+        """The next statement matching pattern (and login: user=, password=)
+        gets this response instead: (status, body), or error raised.
+        applied: run the statement first."""
+        self.faults.append((re.compile(pattern), status, body, applied, error, login))
 
     def send(self, path, query, user, password, method):
-        for i, (pattern, status, body, applied, error) in enumerate(self.faults):
-            if pattern.search(query or ""):
+        for i, (pattern, status, body, applied, error, login) in enumerate(self.faults):
+            sent = {"user": user, "password": password}
+            if pattern.search(query or "") and all(sent[k] == v for k, v in login.items()):
                 del self.faults[i]
                 if applied:
                     self.handle(query, user, password)
@@ -316,6 +318,47 @@ class TestInvalidInput(unittest.TestCase):
         self.assertIn("telegraf", r.result["msg"])
         self.assertEqual(fake.statements, [])
         self.assertIn("old", fake.users)
+
+
+class TestResponses(unittest.TestCase):
+    def setUp(self):
+        self.fake = FakeInfluxDB()
+        self.fake.add_user("admin", "admin-pw", admin=True)
+
+    def test_bootstrap_lost_response_uncertain(self):
+        fake = FakeInfluxDB()
+        fake.fault(r'^CREATE USER "admin"', applied=True, error=UnknownOutcome("no response: timed out"))
+        r = run_module(fake)
+        self.assertTrue(r.failed)
+        self.assertEqual(r.result["uncertain"], ["create user admin (admin)"])
+
+    def test_auth_check_server_error_fails(self):
+        # Not taken for "authentication disabled", which skips the password checks
+        self.fake.fault(r"^SHOW DATABASES$", status=503, body=b"<html>unavailable</html>", user=None)
+        r = run_module(self.fake, users=[user("t", "new")])
+        self.assertTrue(r.failed)
+        self.assertIn("authentication", r.result["msg"])
+        self.assertIn("503", r.result["msg"])
+
+    def test_auth_check_proxy_page_fails(self):
+        self.fake.fault(r"^SHOW DATABASES$", status=200, body=b"<html>proxy</html>", user=None)
+        r = run_module(self.fake)
+        self.assertTrue(r.failed)
+        self.assertIn("authentication", r.result["msg"])
+
+    def test_previous_password_server_error(self):
+        self.fake.fault(r"^SHOW USERS$", status=503, body=b"<html>unavailable</html>", password="admin-pw")
+        r = run_module(self.fake, admin_password="new-pw", admin_password_previous="admin-pw")
+        self.assertTrue(r.failed)
+        self.assertNotIn("rejected both", r.result["msg"])
+        self.assertIn("503", r.result["msg"])
+
+    def test_partial_failure_is_changed(self):
+        self.fake.fault(r'^CREATE USER "telegraf"', status=400, body=b'{"error": "boom"}')
+        r = run_module(self.fake, databases=["telegraf"], users=[TELEGRAF])
+        self.assertTrue(r.failed)
+        self.assertEqual(r.result["changes"], ["create database telegraf"])
+        self.assertTrue(r.result["changed"])
 
 
 class TestLostResponse(unittest.TestCase):

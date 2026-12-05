@@ -118,8 +118,8 @@ influxdb_users:
   nothing beyond Python on the target. It supports check mode and lists its
   changes (without passwords) in its output and with `--diff`. If it fails,
   `changes` lists what it applied; a change whose response was lost (a
-  timeout, a proxy error) is listed in `uncertain`, as it may or may not have
-  been applied. Rerunning is safe: the module reads the current state first.
+  timeout, a 5xx) is listed in `uncertain`, as it may or may not have
+  been applied. The role reaches the API directly, ignoring `http_proxy`. Rerunning is safe: the module reads the current state first.
   Check mode needs InfluxDB to be installed and running: on a new host, the
   role's first run cannot be checked.
 
