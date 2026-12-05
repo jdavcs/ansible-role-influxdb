@@ -4,7 +4,7 @@
   block:
     # Same keyring path as dj-wasabi.telegraf: apt refuses one repository URL
     # with conflicting Signed-By values, so a different path would break apt on
-    # hosts that run both roles.
+    # hosts that run both roles (tested in molecule/telegraf).
     # Fetched every run to pick up key rotations; written only if it differs.
     # (get_url with force cannot tell in check mode, so it always reports a
     # change there.)

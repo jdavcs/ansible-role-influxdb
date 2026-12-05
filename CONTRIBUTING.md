@@ -23,12 +23,14 @@ molecule test --all                            # every scenario
 
 | scenario | platforms | covers |
 |:---|:---|:---|
-| `default` | Rocky 9, Ubuntu 22.04 and 24.04, Debian 13 | install, config, auth, users, grants, name quoting, idempotence, check mode |
+| `default` | Rocky 9, Ubuntu 22.04 and 24.04, Debian 13 | install, config, auth, users, grants, name quoting, no start timeout, idempotence, check mode |
 | `reconcile` | Ubuntu 24.04 | changes on a second run: passwords (admin included), grants, admin flag, retention and its guard, exclusive users, failure messages, removed variables |
-| `noauth` | Ubuntu 24.04 | authentication disabled, non-default data directory |
+| `noauth` | Ubuntu 24.04 | authentication disabled, non-default data directory, a finite start timeout |
+| `telegraf` | Rocky 9, Ubuntu 24.04, Debian 13 | next to `dj-wasabi.telegraf`, which configures the same InfluxData repository: both repositories work, idempotence, check mode, Telegraf writes metrics with its own credentials |
 
 `reconcile` and `noauth` test the HTTP API logic, which does not depend on
-the OS, so they run on one platform.
+the OS, so they run on one platform. `telegraf` installs the Telegraf role and
+the collections it needs inside the scenario, not in `~/.ansible`.
 
 While working on a scenario, `molecule converge -s <name>` and
 `molecule verify -s <name>` keep the containers between runs;

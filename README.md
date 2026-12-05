@@ -35,6 +35,17 @@ InfluxDB serves plain HTTP: the role does not configure its built-in TLS.
 For clients on other hosts, bind InfluxDB to `127.0.0.1:8086` and put a TLS
 reverse proxy such as nginx in front of it.
 
+## Package repository
+
+The role configures the InfluxData repository (`influxdb_manage_repo`).
+`dj-wasabi.telegraf` configures the same repository under other names. Both
+use the key path `/usr/share/keyrings/influxdata-archive.asc`, so apt accepts
+both, in either order; `molecule/telegraf` tests this. apt refuses one
+repository URL with different key paths, so a Telegraf role version that
+moves its key would break apt: rerun that scenario when changing its version.
+To have a single owner instead, set `influxdb_manage_repo: false` and run the
+Telegraf role first.
+
 ## Users, databases and grants
 
 The role creates `influxdb_admin_user` (an admin) and every user in

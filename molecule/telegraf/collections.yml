@@ -1,0 +1,11 @@
+---
+# dj_wasabi.telegraf references modules from all of these (Windows, AWS,
+# zypper, pkgng tasks); Ansible resolves them when it loads the role, even
+# where those tasks do not run
+collections:
+  - name: community.docker
+  - name: ansible.posix
+  - name: ansible.windows
+  - name: community.windows
+  - name: community.general
+  - name: amazon.aws

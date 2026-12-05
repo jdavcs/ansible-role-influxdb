@@ -1,0 +1,8 @@
+---
+# The Telegraf role that playbooks use next to this one. It configures the
+# same InfluxData repository under other names (telegraf.list on
+# Debian/Ubuntu, the "influxdb" yum repository on EL).
+roles:
+  - name: dj_wasabi.telegraf
+    src: https://github.com/dj-wasabi/ansible-telegraf
+    version: 0.15.0

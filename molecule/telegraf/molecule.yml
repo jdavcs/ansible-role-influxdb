@@ -1,0 +1,85 @@
+---
+# This role next to dj-wasabi.telegraf, which configures the same InfluxData
+# repository under other names: both must install, stay idempotent, and
+# Telegraf must write metrics into InfluxDB with its own credentials.
+# Role and collections inside the scenario, not ~/.ansible (the galaxy
+# dependency passes the same options to both installs)
+dependency:
+  name: shell
+  command: >-
+    bash -c "ansible-galaxy role install --force
+    -r ${MOLECULE_PROJECT_DIRECTORY}/molecule/telegraf/requirements.yml
+    -p ${MOLECULE_EPHEMERAL_DIRECTORY}/roles
+    && ansible-galaxy collection install
+    -r ${MOLECULE_PROJECT_DIRECTORY}/molecule/telegraf/collections.yml
+    -p ${MOLECULE_EPHEMERAL_DIRECTORY}/collections"
+driver:
+  name: docker
+platforms:
+  - name: influxdb-telegraf-rocky9
+    image: geerlingguy/docker-rockylinux9-ansible:latest
+    command: ""
+    privileged: true
+    cgroupns_mode: host
+    volumes:
+      - /sys/fs/cgroup:/sys/fs/cgroup:rw
+    pre_build_image: true
+  - name: influxdb-telegraf-ubuntu2404
+    image: geerlingguy/docker-ubuntu2404-ansible:latest
+    command: ""
+    privileged: true
+    cgroupns_mode: host
+    volumes:
+      - /sys/fs/cgroup:/sys/fs/cgroup:rw
+    pre_build_image: true
+  - name: influxdb-telegraf-debian13
+    image: geerlingguy/docker-debian13-ansible:latest
+    command: ""
+    privileged: true
+    cgroupns_mode: host
+    volumes:
+      - /sys/fs/cgroup:/sys/fs/cgroup:rw
+    pre_build_image: true
+provisioner:
+  name: ansible
+  env:
+    ANSIBLE_ROLES_PATH: ${MOLECULE_EPHEMERAL_DIRECTORY}/roles
+    ANSIBLE_COLLECTIONS_PATH: ${MOLECULE_EPHEMERAL_DIRECTORY}/collections:${HOME}/.ansible/collections
+  inventory:
+    group_vars:
+      all:
+        influxdb_auth_enabled: true
+        influxdb_admin_user: admin
+        influxdb_admin_password: molecule-admin-pw
+        influxdb_databases:
+          - telegraf
+        influxdb_users:
+          - user_name: telegraf
+            user_password: molecule-telegraf-pw
+            grants:
+              - database: telegraf
+                privilege: WRITE
+        telegraf_agent_interval: 2
+        telegraf_agent_flush_interval: 2
+        telegraf_agent_output:
+          - type: influxdb
+            config:
+              - urls = ["http://localhost:8086"]
+              - database = "telegraf"
+              # the database is the InfluxDB role's; telegraf may only write
+              - skip_database_creation = true
+              - username = "telegraf"
+              - password = "molecule-telegraf-pw"
+verifier:
+  name: ansible
+scenario:
+  test_sequence:
+    - dependency
+    - destroy
+    - syntax
+    - create
+    - converge
+    - idempotence
+    - check
+    - verify
+    - destroy

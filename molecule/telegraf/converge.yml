@@ -1,0 +1,14 @@
+---
+# Telegraf first, as on a host that already has it: its repository
+# definitions are in place when this role adds its own
+- name: Converge
+  hosts: all
+  become: true
+  tasks:
+    - name: Include dj_wasabi.telegraf
+      ansible.builtin.include_role:
+        name: dj_wasabi.telegraf
+
+    - name: Include role
+      ansible.builtin.include_role:
+        name: "{{ lookup('ansible.builtin.env', 'MOLECULE_PROJECT_DIRECTORY') }}"

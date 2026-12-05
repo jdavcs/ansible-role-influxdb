@@ -1,0 +1,71 @@
+---
+- name: Verify
+  hosts: all
+  become: true
+  tasks:
+    # Both repository definitions present: the test is about their coexistence
+    - name: Debian, Ubuntu | Both repository definitions are present
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop:
+        - /etc/apt/sources.list.d/telegraf.list
+        - /etc/apt/sources.list.d/influxdata.sources
+      register: _sources
+      when: ansible_facts['os_family'] == 'Debian'
+      failed_when: not _sources.stat.exists
+
+    # The command, not the apt module: its output shows apt's warnings and errors
+    - name: Debian, Ubuntu | Package lists update without errors
+      ansible.builtin.command: apt-get update  # noqa: command-instead-of-module
+      register: _apt
+      changed_when: false
+      when: ansible_facts['os_family'] == 'Debian'
+      # apt-get exits 0 on some errors: check the output too
+      failed_when: _apt.rc != 0 or _apt.stdout is search('^(E|Err):', multiline=true)
+        or _apt.stderr is search('^E:', multiline=true)
+
+    - name: EL | Both repositories are enabled
+      ansible.builtin.command: dnf repolist --enabled
+      register: _repos
+      changed_when: false
+      when: ansible_facts['os_family'] == 'RedHat'
+      failed_when: _repos.stdout is not search('(?m)^influxdata ') or _repos.stdout is not search('(?m)^influxdb ')
+
+    - name: EL | Metadata of both repositories loads
+      ansible.builtin.command: dnf makecache --repo influxdata --repo influxdb
+      changed_when: false
+      when: ansible_facts['os_family'] == 'RedHat'
+
+    - name: Services are running
+      ansible.builtin.service_facts:
+
+    - name: Assert InfluxDB and Telegraf are running
+      ansible.builtin.assert:
+        that:
+          - ansible_facts.services['influxdb.service'].state == 'running'
+          - ansible_facts.services['telegraf.service'].state == 'running'
+
+    - name: Telegraf has written metrics
+      ansible.builtin.uri:
+        url: http://localhost:8086/query
+        method: POST
+        body_format: form-urlencoded
+        body:
+          db: telegraf
+          q: SELECT count(usage_idle) FROM cpu WHERE time > now() - 5m
+        url_username: admin
+        url_password: molecule-admin-pw
+        force_basic_auth: true
+      register: _metrics
+      until: _metrics.json.results[0].series is defined
+      retries: 30
+      delay: 2
+
+    # Recent entries only: Telegraf starts before InfluxDB and its database
+    # exist, so its first writes fail by design of this test. At a 2s
+    # flush interval, 20s holds about 10 writes.
+    - name: Telegraf's recent log has no write errors
+      ansible.builtin.command: journalctl --no-pager -o cat -u telegraf --since -20s
+      register: _telegraf_log
+      changed_when: false
+      failed_when: _telegraf_log.stdout is search('E! .*outputs.influxdb')
