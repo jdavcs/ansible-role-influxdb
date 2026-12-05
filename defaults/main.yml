@@ -22,11 +22,12 @@ influxdb_cache_max_memory_size: 1g
 # API even if InfluxDB has exited, so only the timeout ends a failed start
 influxdb_systemd_start_timeout: 1h
 
-influxdb_auth_enabled: false
+influxdb_auth_enabled: true
 
-# InfluxDB serves plain HTTP: for remote clients, bind it to 127.0.0.1 and
-# put a TLS reverse proxy (nginx) in front
-influxdb_http_bind_address: ":8086"
+# InfluxDB serves plain HTTP, so by default only this host can reach it. For
+# clients on other hosts, put a TLS reverse proxy (nginx) in front; ":8086"
+# accepts plain HTTP from anywhere
+influxdb_http_bind_address: "127.0.0.1:8086"
 # Host the role uses to reach the HTTP API on this machine
 influxdb_http_host: localhost
 

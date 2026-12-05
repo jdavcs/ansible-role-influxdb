@@ -43,7 +43,7 @@ provisioner:
   inventory:
     group_vars:
       all:
-        influxdb_auth_enabled: true
+        # Bind address and authentication: the role's defaults
         influxdb_admin_user: admin
         influxdb_admin_password: "molecule-admin-pw"
         influxdb_databases:

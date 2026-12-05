@@ -19,9 +19,9 @@ which have a different API and access model).
 | influxdb_query_log_enabled | `false` ||
 | influxdb_cache_max_memory_size | `1g` ||
 | influxdb_systemd_start_timeout | `1h` | how long systemd waits for a start |
-| influxdb_auth_enabled | `false` ||
+| influxdb_auth_enabled | `true` ||
 | influxdb_http_host | `localhost` | host the role uses to reach the API |
-| influxdb_http_bind_address | `:8086` ||
+| influxdb_http_bind_address | `127.0.0.1:8086` ||
 | influxdb_http_service_uri | `http://` + host + port of bind_address ||
 | influxdb_admin_user || required |
 | influxdb_admin_password || required |
@@ -32,8 +32,9 @@ which have a different API and access model).
 | influxdb_allow_retention_decrease | `false` | to shorten a retention |
 
 InfluxDB serves plain HTTP: the role does not configure its built-in TLS.
-For clients on other hosts, bind InfluxDB to `127.0.0.1:8086` and put a TLS
-reverse proxy such as nginx in front of it.
+By default it listens on `127.0.0.1:8086` with authentication on. For clients
+on other hosts, put a TLS reverse proxy such as nginx in front of it. Setting
+`influxdb_http_bind_address: ":8086"` accepts plain HTTP from any host.
 
 ## Package repository
 
@@ -115,8 +116,6 @@ influxdb_users:
   roles:
     - role: galaxyproject.influxdb
       vars:
-        influxdb_http_bind_address: "127.0.0.1:8086"
-        influxdb_auth_enabled: true
         influxdb_admin_user: admin
         influxdb_admin_password: "{{ vault_influxdb_admin_password }}"
 ```

@@ -14,6 +14,19 @@
           - ansible_facts.services['influxdb.service'].state == 'running'
           - ansible_facts.services['influxdb.service'].status == 'enabled'
 
+    # The default: reachable only from this host, through a proxy for others
+    - name: Listening sockets of InfluxDB's HTTP API
+      ansible.builtin.command: ss -Hltn sport = :8086
+      register: _listen
+      changed_when: false
+
+    - name: Assert the API listens on 127.0.0.1 only
+      ansible.builtin.assert:
+        that:
+          - _listen.stdout_lines | length == 1
+          - _listen.stdout_lines[0].split()[3] == '127.0.0.1:8086'
+        fail_msg: "{{ _listen.stdout_lines }}"
+
     # Large databases take longer than systemd's default 90s to start
     # (influxdata/influxdb#22803; the 1.x package's unit has no fix)
     - name: Start timeout of the service
@@ -21,7 +34,7 @@
         name: influxdb
       register: _unit
 
-    - name: Assert no start timeout
+    - name: Assert the start timeout
       ansible.builtin.assert:
         that:
           - _unit.status.TimeoutStartUSec == '1h'

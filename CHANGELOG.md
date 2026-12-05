@@ -36,11 +36,15 @@ Changes since 0.1. The role is for InfluxDB 1.x.
     `influxdb_query_log_enabled`; 0.1 always logged both).
   - The write cache is 1g (`influxdb_cache_max_memory_size`, InfluxDB's
     default; 0.1 used 128m).
+  - InfluxDB listens on `127.0.0.1:8086` (`influxdb_http_bind_address`; 0.1:
+    `:8086`, all interfaces) with authentication on (`influxdb_auth_enabled`;
+    0.1: off). For clients on other hosts, put a TLS reverse proxy in front,
+    or set both explicitly.
   - `auth-enabled` follows `influxdb_auth_enabled` alone; 0.1 also required
     `influxdb_users` to be defined.
   - `hostname`, `join`, `wal-logging-enabled` and `[ifql]` are no longer
     written: they are not InfluxDB 1.x settings.
-- systemd's start timeout for InfluxDB is removed (see Added).
+- systemd's start timeout for InfluxDB is 1h (see Added).
 - Supported platforms: EL 9, Ubuntu 22.04 and 24.04, Debian 13 (the tested
   ones).
 
