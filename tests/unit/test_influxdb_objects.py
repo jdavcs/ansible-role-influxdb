@@ -74,6 +74,28 @@ class TestNormalizeUsers(unittest.TestCase):
         grants = [{"database": "a", "privilege": "READ"}, {"database": "a", "privilege": "WRITE"}]
         self.assertRejected("admin", [user("u", grants=grants)], "more than once")
 
+    def test_line_break_in_name(self):
+        self.assertRejected("admin", [user("a\nb")], "line break")
+
+    def test_line_break_in_admin_name(self):
+        self.assertRejected("ad\rmin", [], "line break")
+
+    def test_line_break_in_password_not_shown(self):
+        # e.g. a password file's trailing newline
+        with self.assertRaises(ValueError) as cm:
+            normalize_users("admin", [user("u", "s3cret\n")])
+        self.assertIn("password of user 'u' contains a line break", str(cm.exception))
+        self.assertNotIn("s3cret", str(cm.exception))
+
+    def test_empty_name(self):
+        self.assertRejected("admin", [user("")], "empty user name")
+
+    def test_empty_admin_name(self):
+        self.assertRejected("", [], "admin_user is empty")
+
+    def test_empty_grant_database(self):
+        self.assertRejected("admin", [user("u", grants=[{"database": "", "privilege": "READ"}])], "empty database")
+
 
 class TestPlan(unittest.TestCase):
     def plan(self, existing_users=None, existing_databases=(), current_grants=None, databases=(), users=(),
@@ -115,13 +137,14 @@ class TestPlan(unittest.TestCase):
 
     def test_grant_moved(self):
         actions = self.plan(existing_users={"admin": True, "t": False},
+                            existing_databases=["db1", "db2"],
                             current_grants={"t": {"db1": "WRITE", "db2": "NO PRIVILEGES"}},
                             users=[user("t", grants=[{"database": "db2", "privilege": "WRITE"}])])
         self.assertEqual(queries(actions), ['GRANT WRITE ON "db2" TO "t"', 'REVOKE ALL ON "db1" FROM "t"'])
 
     def test_grant_changed(self):
         actions = self.plan(existing_users={"admin": True, "t": False},
-                            current_grants={"t": {"db": "READ"}},
+                            existing_databases=["db"], current_grants={"t": {"db": "READ"}},
                             users=[user("t", grants=[{"database": "db", "privilege": "ALL"}])])
         self.assertEqual(queries(actions), ['GRANT ALL PRIVILEGES ON "db" TO "t"'])
 
@@ -238,6 +261,21 @@ class TestPlan(unittest.TestCase):
                             current_retention={"db": ("autogen", 30 * D, 1 * D)})
         self.assertEqual(actions, [])
 
+    def test_grant_on_unknown_database_refused(self):
+        with self.assertRaises(ValueError) as cm:
+            self.plan(users=[user("t", grants=[{"database": "nodb", "privilege": "WRITE"}])])
+        self.assertIn("nodb", str(cm.exception))
+        self.assertIn("influxdb_databases", str(cm.exception))
+
+    def test_grant_on_database_being_created(self):
+        actions = self.plan(databases=["newdb"], users=[user("t", grants=[{"database": "newdb", "privilege": "READ"}])])
+        self.assertIn('GRANT READ ON "newdb" TO "t"', queries(actions))
+
+    def test_grant_on_existing_database(self):
+        actions = self.plan(existing_databases=["olddb"],
+                            users=[user("t", grants=[{"database": "olddb", "privilege": "READ"}])])
+        self.assertIn('GRANT READ ON "olddb" TO "t"', queries(actions))
+
     def test_descriptions_have_no_passwords(self):
         actions = self.plan(existing_users={"admin": True, "t": False},
                             users=[user("t", "s3cret"), user("n", "s3cret")], bad_passwords=["t"])
@@ -304,6 +342,19 @@ class TestNormalizeDatabases(unittest.TestCase):
 
     def test_unknown_key(self):
         self.assertRejected([{"name": "a", "retension": "1d"}], "unknown")
+
+    def test_line_break_in_name(self):
+        self.assertRejected(["a\nb"], "line break")
+
+    def test_shard_infinite(self):
+        self.assertRejected([{"name": "a", "retention": "30d", "shard_duration": "INF"}], "at least 1h")
+
+    def test_shard_zero(self):
+        self.assertRejected([{"name": "a", "retention": "30d", "shard_duration": "0s"}], "at least 1h")
+
+    def test_shard_too_short(self):
+        # InfluxDB would round it up to 1h, and the role would change it on every run
+        self.assertRejected([{"name": "a", "retention": "30d", "shard_duration": "30m"}], "at least 1h")
 
 
 class FakeResponse(object):

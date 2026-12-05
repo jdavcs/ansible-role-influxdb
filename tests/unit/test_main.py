@@ -292,10 +292,30 @@ class TestExisting(unittest.TestCase):
 
     def test_retention_decrease_refused(self):
         self.fake.add_database("db1", "720h0m0s", "24h0m0s")
-        r = run_module(self.fake, databases=[{"name": "db1", "retention": "7d"}], users=[TELEGRAF])
+        r = run_module(self.fake, databases=[{"name": "db1", "retention": "7d"}, "telegraf"], users=[TELEGRAF])
         self.assertTrue(r.failed)
         self.assertIn("db1 from 30d to 7d", r.result["msg"])
         self.assertEqual(self.fake.statements, [])
+
+
+class TestInvalidInput(unittest.TestCase):
+    def test_admin_password_line_break(self):
+        fake = FakeInfluxDB()
+        r = run_module(fake, admin_password="s3cret\n")
+        self.assertTrue(r.failed)
+        self.assertIn("line break", r.result["msg"])
+        self.assertNotIn("s3cret", r.result["msg"])
+        self.assertEqual(fake.statements, [])
+
+    def test_grant_on_unknown_database_changes_nothing(self):
+        fake = FakeInfluxDB()
+        fake.add_user("admin", "admin-pw", admin=True)
+        fake.add_user("old", "pw")
+        r = run_module(fake, users=[TELEGRAF], exclusive=True)
+        self.assertTrue(r.failed)
+        self.assertIn("telegraf", r.result["msg"])
+        self.assertEqual(fake.statements, [])
+        self.assertIn("old", fake.users)
 
 
 class TestLostResponse(unittest.TestCase):

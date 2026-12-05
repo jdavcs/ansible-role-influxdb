@@ -109,6 +109,11 @@ influxdb_users:
   for one run, `influxdb_admin_password_previous` to the current one.
 - User names cannot contain `:`, and each user may be listed only once (the
   admin user not at all).
+- A grant's database must exist or be in `influxdb_databases`: the role
+  checks this before it changes anything.
+- Names and passwords cannot contain line breaks: a password read from a
+  file with a trailing newline is refused, without showing it.
+- `shard_duration` must be at least 1h (InfluxDB rounds a shorter one up).
 - The work is done by the module in `library/influxdb_objects.py`, which needs
   nothing beyond Python on the target. It supports check mode and lists its
   changes (without passwords) in its output and with `--diff`. If it fails,

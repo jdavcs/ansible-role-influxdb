@@ -204,6 +204,10 @@ def default_shard_duration(duration):
     return HOUR
 
 
+def line_break(value):
+    return "\n" in value or "\r" in value
+
+
 def normalize_databases(databases):
     """Validate the databases argument. Returns an ordered dict: name -> None
     (retention not managed) or {duration, shard, text} in nanoseconds."""
@@ -220,6 +224,8 @@ def normalize_databases(databases):
         if not isinstance(name, str) or not name:
             errors.append("database entry %r has no name" % (entry or name,))
             continue
+        if line_break(name):
+            errors.append("database name %r contains a line break" % name)
         if name in result:
             errors.append("database %r is listed more than once" % name)
         retention = None
@@ -232,6 +238,9 @@ def normalize_databases(databases):
                     shard = default_shard_duration(duration)
                 if 0 < duration < HOUR:
                     errors.append("database %r: retention must be at least 1h or INF" % name)
+                elif shard < HOUR:
+                    # InfluxDB rounds a shorter one up to 1h (and takes 0 for its default)
+                    errors.append("database %r: shard_duration must be at least 1h" % name)
                 elif duration and shard > duration:
                     errors.append("database %r: shard_duration is longer than retention" % name)
                 else:
@@ -253,6 +262,12 @@ def normalize_users(admin_user, users):
     result = {}
     for user in users:
         name = user["user_name"]
+        if not name:
+            errors.append("empty user name in users")
+        elif line_break(name):
+            errors.append("user name %r contains a line break" % name)
+        if line_break(user["user_password"]):
+            errors.append("password of user %r contains a line break (a password file's trailing newline?)" % name)
         if ":" in name:
             errors.append("user name %r: ':' is not allowed (HTTP basic auth separator)" % name)
         if name == admin_user:
@@ -263,6 +278,8 @@ def normalize_users(admin_user, users):
         if user.get("grants") is not None:
             grants = {}
             for grant in user["grants"]:
+                if not grant["database"] or line_break(grant["database"]):
+                    errors.append("user %r: empty database, or one with a line break, in grants" % name)
                 privilege = PRIVILEGES.get(grant["privilege"].upper())
                 if privilege is None:
                     errors.append("user %r: privilege %r is not READ, WRITE or ALL" % (name, grant["privilege"]))
@@ -274,6 +291,10 @@ def normalize_users(admin_user, users):
             "admin": bool(user.get("admin")),
             "grants": grants,
         }
+    if not admin_user:
+        errors.append("admin_user is empty")
+    elif line_break(admin_user):
+        errors.append("admin_user %r contains a line break" % admin_user)
     if ":" in admin_user:
         errors.append("admin_user %r: ':' is not allowed (HTTP basic auth separator)" % admin_user)
     if errors:
@@ -282,7 +303,7 @@ def normalize_users(admin_user, users):
 
 
 def plan(admin_user, existing_users, existing_databases, current_grants, databases, users, bad_passwords,
-         exclusive=False, current_retention=None, allow_retention_decrease=False):
+         exclusive=False, current_retention=None, allow_retention_decrease=False, check_grants=True):
     """Work out the changes.
 
     existing_users: dict name -> admin (bool)
@@ -296,9 +317,20 @@ def plan(admin_user, existing_users, existing_databases, current_grants, databas
         of the default retention policy, for existing databases with retention
     allow_retention_decrease: allow shortening a retention, which deletes
         data; otherwise raise ValueError listing the decreases
+    check_grants: raise ValueError for grants on databases that neither
+        exist nor are created (off when the existing ones cannot be read)
 
     Returns a list of (description, query) tuples, in execution order.
     """
+    if check_grants:
+        available = set(existing_databases) | set(databases)
+        unknown = sorted("%s (user %s)" % (database, name) for name, user in users.items()
+                         if not user["admin"] and user["grants"]
+                         for database in user["grants"] if database not in available)
+        if unknown:
+            raise ValueError("grants on databases that do not exist; add them to influxdb_databases: %s"
+                             % ", ".join(unknown))
+
     actions = []
     decreases = []
     current_retention = current_retention or {}
@@ -507,6 +539,9 @@ def main():
         module.exit_json(changed=bool(changes), changes=changes, diff=diff, **extra)
 
     try:
+        for option in ("admin_password", "admin_password_previous"):
+            if p[option] is not None and line_break(p[option]):
+                raise ValueError("%s contains a line break (a password file's trailing newline?)" % option)
         users = normalize_users(admin, p["users"])
         databases = normalize_databases(p["databases"])
         client = Client(module)
@@ -518,7 +553,8 @@ def main():
             changes.append("create user %s (admin)" % admin)
             if module.check_mode:
                 # Nothing else can be read until the admin exists
-                changes.extend(desc for desc, _ in plan(admin, {}, [], {}, databases, users, set()))
+                changes.extend(desc for desc, _ in plan(admin, {}, [], {}, databases, users, set(),
+                                                        check_grants=False))
                 finish()
             client.query("CREATE USER %s WITH PASSWORD %s WITH ALL PRIVILEGES" % (ident(admin), string(password)),
                          None, None)

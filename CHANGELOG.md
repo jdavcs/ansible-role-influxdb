@@ -74,6 +74,9 @@ Changes since 0.1. The role is for InfluxDB 1.x.
   `influxdb_query_log_enabled`, `influxdb_cache_max_memory_size`.
 - `influxdb_http_host`, the host the role reaches the API on. By default the
   bind address's host, or `localhost` if InfluxDB listens on all interfaces.
+- Input checks before any change: grants on databases that do not exist and
+  are not in `influxdb_databases`, line breaks in names and passwords, empty
+  names, a `shard_duration` under 1h.
 - Check mode and diff mode for users, databases and grants. A run that is
   refused changes nothing; a run that fails reports the changes it applied,
   also when InfluxDB, or a proxy in front of it, sends an unexpected response.
