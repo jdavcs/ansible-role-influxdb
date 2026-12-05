@@ -2,7 +2,7 @@
 influxdb_upgrade: false
 influxdb_backup_configs: false
 
-influxdb_conf_dir: /etc/influxdb
+# meta, data and wal go here; created owned by influxdb if missing
 influxdb_var_dir: /var/lib/influxdb
 
 # Do not send usage statistics to usage.influxdata.com (every 24h)

@@ -47,3 +47,23 @@
         that:
           - _module is not changed
           - _module.warnings | default([]) | select('search', 'authentication is disabled') | list | length == 1
+
+    - name: Stat the data directories
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop:
+        - /srv/influxdb
+        # written when databases and users are created (data/<db> appears
+        # only on the first write)
+        - /srv/influxdb/meta/meta.db
+        - /var/lib/influxdb/meta/meta.db
+      register: _dirs
+
+    - name: Assert data is in influxdb_var_dir, owned by influxdb
+      vars:
+        _st: "{{ dict(_dirs.results | map(attribute='item') | zip(_dirs.results | map(attribute='stat'))) }}"
+      ansible.builtin.assert:
+        that:
+          - _st['/srv/influxdb'].isdir and _st['/srv/influxdb'].pw_name == 'influxdb'
+          - _st['/srv/influxdb/meta/meta.db'].exists
+          - not _st['/var/lib/influxdb/meta/meta.db'].exists

@@ -10,18 +10,15 @@
 - name: Include install tasks
   ansible.builtin.include_tasks: "{{ ansible_facts['os_family'] | lower }}.yml"
 
-# If influxdb_user is defined, we assume non-standard dir paths
-- name: Create InfluxDB directories
-  when: influxdb_user is defined
+# After the install: the package creates the influxdb user. The service
+# always runs as influxdb (User= in the package's unit).
+- name: Create the data directory
   ansible.builtin.file:
-    path: "{{ item }}"
+    path: "{{ influxdb_var_dir }}"
     state: directory
-    owner: "{{ influxdb_user }}"
-    group: "{{ influxdb_user }}"
+    owner: influxdb
+    group: influxdb
     mode: "0750"
-  loop:
-    - "{{ influxdb_conf_dir }}"
-    - "{{ influxdb_var_dir }}"
 
 - name: Copy InfluxDB configs
   ansible.builtin.template:

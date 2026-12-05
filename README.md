@@ -13,7 +13,6 @@ which have a different API and access model).
 | influxdb_yum_repo_baseurl | `https://repos.influxdata.com/stable/$basearch/main` ||
 | influxdb_upgrade | `false` ||
 | influxdb_backup_configs | `false` ||
-| influxdb_conf_dir | `/etc/influxdb` ||
 | influxdb_var_dir | `/var/lib/influxdb` ||
 | influxdb_reporting_disabled | `true` ||
 | influxdb_http_log_enabled | `false` ||

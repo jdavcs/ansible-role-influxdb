@@ -1,5 +1,7 @@
 ---
 influxdb_service_name: influxdb
+# Fixed: the package's start script always reads /etc/influxdb/influxdb.conf
+influxdb_conf_dir: /etc/influxdb
 
 __influxdb_http_port: "{{ influxdb_http_bind_address.split(':')[-1] }}"
 influxdb_http_service_uri: "{{ influxdb_http_protocol }}{{ influxdb_http_host }}:{{ __influxdb_http_port }}"
