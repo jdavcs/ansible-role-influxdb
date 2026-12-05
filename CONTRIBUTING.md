@@ -24,14 +24,17 @@ molecule test --all                            # every scenario
 | scenario | platforms | covers |
 |:---|:---|:---|
 | `default` | Rocky 9, Ubuntu 22.04 and 24.04, Debian 13 | install, config, auth, users, grants, name quoting, no start timeout, idempotence, check mode |
-| `reconcile` | Ubuntu 24.04 | changes on a second run: passwords (admin included), grants, admin flag, retention and its guard, exclusive users, failure messages, removed variables, invalid config refused |
+| `reconcile` | Ubuntu 24.04 | changes on a second run: passwords (admin included), grants, admin flag, retention and its guard, exclusive users, failure messages, removed variables, invalid config refused, restart without other roles' handlers, signing key checked, package lists refreshed only when needed |
 | `noauth` | Ubuntu 24.04 | authentication disabled, non-default data directory, a finite start timeout |
 | `upgrade` | Ubuntu 24.04 | a host that already runs an older InfluxDB with data: the role takes it over, then upgrades the package; the new version runs and the data survives |
+| `distropkg` | Ubuntu 24.04 | without the InfluxData repository, the distribution's InfluxDB 1.6.7 is refused |
 | `telegraf` | Rocky 9, Ubuntu 24.04, Debian 13 | next to `dj-wasabi.telegraf`, which configures the same InfluxData repository: both repositories work, idempotence, check mode, Telegraf writes metrics with its own credentials |
 
-`reconcile` and `noauth` test the HTTP API logic, which does not depend on
-the OS, so they run on one platform. `telegraf` installs the Telegraf role and
-the collections it needs inside the scenario, not in `~/.ansible`.
+`reconcile`, `noauth`, `upgrade` and `distropkg` run on one platform, Ubuntu
+24.04: they test the role's logic (the HTTP API, the service, the packages),
+not differences between distributions. `default` and `telegraf` cover those.
+`telegraf` installs the Telegraf role and the collections it needs inside the
+scenario, not in `~/.ansible`.
 
 While working on a scenario, `molecule converge -s <name>` and
 `molecule verify -s <name>` keep the containers between runs;

@@ -316,6 +316,60 @@
           - _after.status.ActiveState == 'active'
           - _after.status.TimeoutStartUSec == '2h'
 
+- name: Package repository
+  hosts: all
+  become: true
+  vars:
+    influxdb_admin_password: new-admin-pw
+    _telegraf_pw: new-telegraf-pw
+    _telegraf_db: db2
+    _grafana_admin: true
+    _db1_retention: 7d
+  tasks:
+    - name: Read the signing key
+      ansible.builtin.stat:
+        path: /usr/share/keyrings/influxdata-archive.asc
+      register: _key_before
+
+    - name: Run the role with a key URL that does not serve a key
+      block:
+        - name: Include role
+          vars:
+            # 200, with JSON
+            influxdb_repo_key_url: http://localhost:8086/ping?verbose=true
+          ansible.builtin.include_role:
+            name: "{{ lookup('ansible.builtin.env', 'MOLECULE_PROJECT_DIRECTORY') }}"
+
+        - name: The role should have failed
+          ansible.builtin.fail:
+            msg: a key URL that serves no key was accepted
+      rescue:
+        - name: Assert the key was refused
+          ansible.builtin.assert:
+            that:
+              - ansible_failed_result.msg is search('not a PGP public key')
+            fail_msg: "{{ ansible_failed_task.name }}: {{ ansible_failed_result.msg }}"
+
+    - name: Read the signing key again
+      ansible.builtin.stat:
+        path: /usr/share/keyrings/influxdata-archive.asc
+      register: _key_after
+
+    - name: Assert the key is unchanged
+      ansible.builtin.assert:
+        that:
+          - _key_after.stat.checksum == _key_before.stat.checksum
+
+    - name: Run the role with nothing to change
+      ansible.builtin.include_role:
+        name: "{{ lookup('ansible.builtin.env', 'MOLECULE_PROJECT_DIRECTORY') }}"
+
+    - name: Assert the package lists were not refreshed
+      ansible.builtin.assert:
+        that:
+          - not _influxdb_install.cache_updated
+        fail_msg: "{{ _influxdb_install | to_json }}"
+
 # The failure checks above left a user "plain" that is not in influxdb_users
 - name: Exclusive users in check mode
   hosts: all

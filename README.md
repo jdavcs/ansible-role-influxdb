@@ -47,6 +47,16 @@ moves its key would break apt: rerun that scenario when changing its version.
 To have a single owner instead, set `influxdb_manage_repo: false` and run the
 Telegraf role first.
 
+- The role needs InfluxData's InfluxDB 1.x package, 1.8 or later, and fails
+  otherwise. Ubuntu and Debian ship InfluxDB 1.6.7 under the same package
+  name: with `influxdb_manage_repo: false`, something else must provide the
+  InfluxData repository or a mirror of it.
+- The signing key is fetched on every run, to pick up key rotations, and
+  written only if it is a PGP public key: an error page would break apt for
+  every repository that uses the keyring.
+- The package lists are refreshed when the repository changes, for
+  `influxdb_upgrade`, or when they are over an hour old.
+
 ## Users, databases and grants
 
 The role creates `influxdb_admin_user` (an admin) and every user in

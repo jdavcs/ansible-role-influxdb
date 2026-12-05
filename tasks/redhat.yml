@@ -1,16 +1,19 @@
 ---
 - name: Add InfluxData yum repository
-  when: influxdb_manage_repo
+  when: influxdb_manage_repo | bool
   ansible.builtin.yum_repository:
     name: influxdata
     description: InfluxData Repository - Stable
     baseurl: "{{ influxdb_yum_repo_baseurl }}"
     gpgkey: "{{ influxdb_repo_key_url }}"
     gpgcheck: true
+  register: _influxdb_repo
 
+# dnf refreshes expired metadata itself; force it for a new repository or
+# an upgrade
 - name: Install InfluxDB
   ansible.builtin.dnf:
     name: influxdb
-    state: "{{ 'latest' if influxdb_upgrade else 'present' }}"
-    update_cache: true
+    state: "{{ 'latest' if influxdb_upgrade | bool else 'present' }}"
+    update_cache: "{{ _influxdb_repo is changed or influxdb_upgrade | bool }}"
   register: _influxdb_install

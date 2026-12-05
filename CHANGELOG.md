@@ -13,6 +13,8 @@ Changes since 0.1. The role is for InfluxDB 1.x.
 - The role no longer installs the `influxdb` Python package with pip and no
   longer needs `community.general`: users, databases and grants are managed by
   a module in the role that uses only the standard library.
+- The role fails if the installed InfluxDB is not InfluxData's 1.x package,
+  1.8 or later. Distributions ship 1.6.7 under the same package name.
 - The role configures the InfluxData package repository itself. 0.1 relied on
   `dj-wasabi.telegraf` to do it. Both can run on one host (tested with
   `dj-wasabi.telegraf` 0.15.0); see "Package repository" in the README. Set
@@ -89,4 +91,4 @@ Changes since 0.1. The role is for InfluxDB 1.x.
 ### Development
 
 - Molecule scenarios: `default`, `reconcile`, `noauth`, `telegraf`,
-  `upgrade`; unit tests for the module. See CONTRIBUTING.md.
+  `upgrade`, `distropkg`; unit tests for the module. See CONTRIBUTING.md.

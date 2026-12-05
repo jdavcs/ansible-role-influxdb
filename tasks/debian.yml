@@ -1,6 +1,6 @@
 ---
 - name: Configure InfluxData apt repository
-  when: influxdb_manage_repo
+  when: influxdb_manage_repo | bool
   block:
     # Same keyring path as dj-wasabi.telegraf: apt refuses one repository URL
     # with conflicting Signed-By values, so a different path would break apt on
@@ -15,11 +15,23 @@
       register: _influxdb_repo_key
       check_mode: false
 
+    # An error page served with 200 would break apt for every role using the
+    # keyring
+    - name: Check the signing key
+      ansible.builtin.assert:
+        that:
+          - _influxdb_repo_key.content is search('-----BEGIN PGP PUBLIC KEY BLOCK-----')
+        fail_msg: >-
+          {{ influxdb_repo_key_url }} returned something that is not a PGP public
+          key; the keyring was left unchanged
+        quiet: true
+
     - name: Install InfluxData signing key
       ansible.builtin.copy:
         content: "{{ _influxdb_repo_key.content }}"
         dest: /usr/share/keyrings/influxdata-archive.asc
         mode: "0644"
+      register: _influxdb_repo_keyring
 
     - name: Add InfluxData apt repository
       ansible.builtin.copy:
@@ -31,15 +43,23 @@
           Suites: stable
           Components: main
           Signed-By: /usr/share/keyrings/influxdata-archive.asc
+      register: _influxdb_repo_source
 
-# curl: the package's systemd start script (influxd-systemd-start.sh) polls
-# /health with curl but the deb does not depend on it. Without curl the
-# service never leaves "activating" and the start times out.
+# The package lists are refreshed when the repository changed, for an
+# upgrade, or when they are over an hour old
 - name: Install InfluxDB
   ansible.builtin.apt:
-    name:
-      - curl
-      - influxdb
-    state: "{{ 'latest' if influxdb_upgrade else 'present' }}"
+    name: influxdb
+    state: "{{ 'latest' if influxdb_upgrade | bool else 'present' }}"
     update_cache: true
+    cache_valid_time: >-
+      {{ 0 if (_influxdb_repo_keyring is changed or _influxdb_repo_source is changed
+      or influxdb_upgrade | bool) else 3600 }}
   register: _influxdb_install
+
+# The package's systemd start script (influxd-systemd-start.sh) polls /health
+# with curl but the deb does not depend on it. Without curl the service never
+# leaves "activating" and the start times out.
+- name: Install curl
+  ansible.builtin.apt:
+    name: curl

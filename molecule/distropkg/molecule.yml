@@ -1,0 +1,36 @@
+---
+# influxdb_manage_repo false on a host without the InfluxData repository:
+# apt would install the distribution's InfluxDB 1.6.7~rc0. The role must
+# refuse it.
+dependency:
+  name: shell
+  command: ansible-galaxy collection install -r ${MOLECULE_PROJECT_DIRECTORY}/molecule/default/collections.yml
+driver:
+  name: docker
+platforms:
+  - name: influxdb-distropkg-ubuntu2404
+    image: geerlingguy/docker-ubuntu2404-ansible:latest
+    command: ""
+    privileged: true
+    cgroupns_mode: host
+    volumes:
+      - /sys/fs/cgroup:/sys/fs/cgroup:rw
+    pre_build_image: true
+provisioner:
+  name: ansible
+  inventory:
+    group_vars:
+      all:
+        influxdb_manage_repo: false
+        influxdb_admin_user: admin
+        influxdb_admin_password: distropkg-admin-pw
+verifier:
+  name: ansible
+scenario:
+  test_sequence:
+    - dependency
+    - destroy
+    - syntax
+    - create
+    - converge
+    - destroy
