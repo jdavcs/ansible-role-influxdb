@@ -41,9 +41,18 @@ options:
         if O(admin_password) is rejected.
     type: str
   databases:
-    description: Databases to create.
+    description:
+      - Databases to create. Each is a name or a dict with V(name) and,
+        optionally, V(retention) (a duration such as V(30d) or V(INF)) and
+        V(shard_duration).
+      - With V(retention), the database's default retention policy (normally
+        V(autogen)) is kept at that duration, changed in place. Without it,
+        retention is left alone.
+      - V(shard_duration) defaults to InfluxDB's own choice for the duration
+        (1h below 2d, 1d below 180d, 7d otherwise). It is always set, because
+        InfluxDB keeps the old shard duration when only the duration changes.
     type: list
-    elements: str
+    elements: raw
     default: []
   users:
     description: Users other than O(admin_user).
@@ -80,6 +89,15 @@ options:
         dropped.
     type: bool
     default: false
+  allow_retention_decrease:
+    description:
+      - Allow shortening the retention of an existing database. InfluxDB then
+        deletes the data older than the new duration within 30 minutes.
+      - Without it, the module fails before making any change if a retention
+        would be shortened. Changing only the shard duration deletes nothing
+        and is always allowed.
+    type: bool
+    default: false
 """
 
 RETURN = r"""
@@ -93,6 +111,7 @@ changes:
 
 import base64
 import json
+import re
 
 from urllib.error import HTTPError
 from urllib.parse import urlencode
@@ -125,6 +144,93 @@ def string(value):
 
 # ---------------------------------------------------------------------------
 # Validation and planning: pure functions, unit tested without a server
+
+
+NS = {"ns": 1, "u": 10**3, "us": 10**3, "\u00b5s": 10**3, "ms": 10**6, "s": 10**9,
+      "m": 60 * 10**9, "h": 3600 * 10**9, "d": 86400 * 10**9, "w": 7 * 86400 * 10**9}
+DURATION_RE = re.compile(r"(\d+)(ns|us|\u00b5s|u|ms|s|m|h|d|w)")
+HOUR, DAY = NS["h"], NS["d"]
+
+
+def parse_duration(value):
+    """InfluxQL (30d, 1w2d, INF) or Go (720h0m0s) duration, in nanoseconds.
+    0 means infinite."""
+    value = str(value).strip()
+    if value.upper() == "INF":
+        return 0
+    if not value or DURATION_RE.sub("", value):
+        raise ValueError("%r is not a duration (examples: 1h, 30d, 1w2d, INF)" % value)
+    return sum(int(n) * NS[unit] for n, unit in DURATION_RE.findall(value))
+
+
+def format_duration(ns):
+    """Duration literal for queries."""
+    if ns == 0:
+        return "INF"
+    if ns % NS["s"] == 0:
+        return "%ds" % (ns // NS["s"])
+    return "%dns" % ns
+
+
+def human_duration(ns):
+    if ns == 0:
+        return "INF"
+    for unit in ("d", "h", "m", "s"):
+        if ns % NS[unit] == 0:
+            return "%d%s" % (ns // NS[unit], unit)
+    return "%dns" % ns
+
+
+def default_shard_duration(duration):
+    """InfluxDB's shard group duration for a retention duration."""
+    if duration == 0 or duration >= 180 * DAY:
+        return 7 * DAY
+    if duration >= 2 * DAY:
+        return DAY
+    return HOUR
+
+
+def normalize_databases(databases):
+    """Validate the databases argument. Returns an ordered dict: name -> None
+    (retention not managed) or {duration, shard, text} in nanoseconds."""
+    errors = []
+    result = {}
+    for entry in databases:
+        if isinstance(entry, dict):
+            unknown = set(entry) - {"name", "retention", "shard_duration"}
+            if unknown:
+                errors.append("database %r: unknown key(s) %s" % (entry.get("name"), ", ".join(sorted(unknown))))
+            name = entry.get("name")
+        else:
+            entry, name = {}, entry
+        if not isinstance(name, str) or not name:
+            errors.append("database entry %r has no name" % (entry or name,))
+            continue
+        if name in result:
+            errors.append("database %r is listed more than once" % name)
+        retention = None
+        if entry.get("retention") is not None:
+            try:
+                duration = parse_duration(entry["retention"])
+                if entry.get("shard_duration") is not None:
+                    shard = parse_duration(entry["shard_duration"])
+                else:
+                    shard = default_shard_duration(duration)
+                if 0 < duration < HOUR:
+                    errors.append("database %r: retention must be at least 1h or INF" % name)
+                elif duration and shard > duration:
+                    errors.append("database %r: shard_duration is longer than retention" % name)
+                else:
+                    retention = {"duration": duration, "shard": shard,
+                                 "text": "%s, shard %s" % (human_duration(duration), human_duration(shard))}
+            except ValueError as e:
+                errors.append("database %r: %s" % (name, e))
+        elif entry.get("shard_duration") is not None:
+            errors.append("database %r: shard_duration without retention" % name)
+        result[name] = retention
+    if errors:
+        raise ValueError("; ".join(errors))
+    return result
 
 
 def normalize_users(admin_user, users):
@@ -162,23 +268,48 @@ def normalize_users(admin_user, users):
 
 
 def plan(admin_user, existing_users, existing_databases, current_grants, databases, users, bad_passwords,
-         exclusive=False):
+         exclusive=False, current_retention=None, allow_retention_decrease=False):
     """Work out the changes.
 
     existing_users: dict name -> admin (bool)
     existing_databases: list of names
     current_grants: dict name -> {database: privilege}, for users with grants
-    databases: list of databases to create
+    databases: normalize_databases() result
     users: normalize_users() result
     bad_passwords: names of existing users whose password was rejected
     exclusive: drop existing users that are not listed (never admin_user)
+    current_retention: dict name -> (policy name, duration, shard duration)
+        of the default retention policy, for existing databases with retention
+    allow_retention_decrease: allow shortening a retention, which deletes
+        data; otherwise raise ValueError listing the decreases
 
     Returns a list of (description, query) tuples, in execution order.
     """
     actions = []
-    for name in databases:
+    decreases = []
+    current_retention = current_retention or {}
+    for name, retention in databases.items():
         if name not in existing_databases:
-            actions.append(("create database %s" % name, "CREATE DATABASE %s" % ident(name)))
+            if retention is None:
+                actions.append(("create database %s" % name, "CREATE DATABASE %s" % ident(name)))
+            else:
+                actions.append(("create database %s (retention %s)" % (name, retention["text"]),
+                                "CREATE DATABASE %s WITH DURATION %s SHARD DURATION %s"
+                                % (ident(name), format_duration(retention["duration"]),
+                                   format_duration(retention["shard"]))))
+        elif retention is not None:
+            policy, duration, shard = current_retention[name]
+            if (duration, shard) != (retention["duration"], retention["shard"]):
+                if retention["duration"] != 0 and (duration == 0 or retention["duration"] < duration):
+                    decreases.append("%s from %s to %s" % (name, human_duration(duration),
+                                                          human_duration(retention["duration"])))
+                actions.append(("set retention of %s to %s" % (name, retention["text"]),
+                                "ALTER RETENTION POLICY %s ON %s DURATION %s SHARD DURATION %s"
+                                % (ident(policy), ident(name), format_duration(retention["duration"]),
+                                   format_duration(retention["shard"]))))
+    if decreases and not allow_retention_decrease:
+        raise ValueError("shortening a retention deletes the data older than the new duration (%s); set "
+                         "allow_retention_decrease to do it" % ", ".join(decreases))
 
     for name, user in users.items():
         if name not in existing_users:
@@ -263,6 +394,12 @@ class Client(object):
         return result
 
 
+def records(result):
+    """The first series of a query result as a list of dicts."""
+    series = (result.get("series") or [{}])[0]
+    return [dict(zip(series.get("columns", []), row)) for row in series.get("values") or []]
+
+
 def rows(result):
     """The values of the first series of a query result ([] if none)."""
     series = result.get("series") or [{}]
@@ -288,15 +425,20 @@ def main():
             admin_user=dict(type="str", required=True),
             admin_password=dict(type="str", required=True, no_log=True),
             admin_password_previous=dict(type="str", no_log=True),
-            databases=dict(type="list", elements="str", default=[]),
+            databases=dict(type="list", elements="raw", default=[]),
             users=dict(type="list", elements="dict", default=[], options=user_spec),
             exclusive=dict(type="bool", default=False),
+            allow_retention_decrease=dict(type="bool", default=False),
         ),
         supports_check_mode=True,
     )
     p = module.params
     admin, password = p["admin_user"], p["admin_password"]
-    changes = []
+    changes = []  # applied or, in check mode, planned
+    applied = []  # reported on failure
+    # Admin changes found while reading, applied with the plan so that a
+    # refused plan changes nothing: (description, query, login user, login password)
+    admin_queries = []
 
     def finish(**extra):
         diff = {"prepared": "\n".join(changes) + "\n"} if changes else {}
@@ -304,6 +446,7 @@ def main():
 
     try:
         users = normalize_users(admin, p["users"])
+        databases = normalize_databases(p["databases"])
         client = Client(module)
 
         # Admin credentials
@@ -313,42 +456,43 @@ def main():
             changes.append("create user %s (admin)" % admin)
             if module.check_mode:
                 # Nothing else can be read until the admin exists
-                changes.extend(desc for desc, _ in plan(admin, {}, [], {}, p["databases"], users, set()))
+                changes.extend(desc for desc, _ in plan(admin, {}, [], {}, databases, users, set()))
                 finish()
             client.query("CREATE USER %s WITH PASSWORD %s WITH ALL PRIVILEGES" % (ident(admin), string(password)),
                          None, None)
+            applied.append("create user %s (admin)" % admin)
         elif status == 401:
             previous = p["admin_password_previous"]
             if previous is None:
                 module.fail_json(msg="InfluxDB rejected the password for %s. To change the admin password, set "
-                                     "admin_password_previous to the current one." % admin, changes=changes)
+                                     "admin_password_previous to the current one." % admin, changes=applied)
             status, body = client.request("/query", "SHOW USERS", admin, previous)
             if status != 200:
                 module.fail_json(msg="InfluxDB rejected both admin_password and admin_password_previous for %s"
-                                     % admin, changes=changes)
+                                     % admin, changes=applied)
             changes.append("set password for %s" % admin)
-            if module.check_mode:
-                password = previous  # read the rest with the password that works now
-            else:
-                client.query("SET PASSWORD FOR %s = %s" % (ident(admin), string(p["admin_password"])), admin, previous)
+            admin_queries.append(("set password for %s" % admin,
+                                  "SET PASSWORD FOR %s = %s" % (ident(admin), string(p["admin_password"])),
+                                  admin, previous))
+            password = previous  # read the rest with the password that works now
         elif status == 403:
             # Logged in, but SHOW USERS needs admin privilege
-            module.fail_json(msg="admin_user %s is not an admin: %s" % (admin, error), changes=changes)
+            module.fail_json(msg="admin_user %s is not an admin: %s" % (admin, error), changes=applied)
         elif status != 200:
             module.fail_json(msg="unexpected response from InfluxDB: HTTP %s: %s" % (status, error or body),
-                             changes=changes)
+                             changes=applied)
 
         # Current state
         existing_users = dict(rows(client.query("SHOW USERS", admin, password)))
         if admin in existing_users and not existing_users[admin]:
-            module.fail_json(msg="admin_user %s is not an admin" % admin, changes=changes)
+            module.fail_json(msg="admin_user %s is not an admin" % admin, changes=applied)
         if admin not in existing_users and "create user %s (admin)" % admin not in changes:
             # Authentication disabled: credentials are not checked, so the
             # admin may not exist yet
             changes.append("create user %s (admin)" % admin)
-            if not module.check_mode:
-                client.query("CREATE USER %s WITH PASSWORD %s WITH ALL PRIVILEGES" % (ident(admin), string(password)),
-                             admin, password)
+            admin_queries.append(("create user %s (admin)" % admin,
+                                  "CREATE USER %s WITH PASSWORD %s WITH ALL PRIVILEGES"
+                                  % (ident(admin), string(password)), admin, password))
         existing_databases = [r[0] for r in rows(client.query("SHOW DATABASES", admin, password))]
 
         auth_status, _ = client.request("/query", "SHOW DATABASES")
@@ -369,22 +513,40 @@ def main():
             warnings.append("InfluxDB authentication is disabled: passwords of existing users cannot be "
                             "checked and are set only when a user is created.")
 
+        current_retention = {}
+        for name, retention in databases.items():
+            if name in existing_databases and retention is not None:
+                result = client.query("SHOW RETENTION POLICIES ON %s" % ident(name), admin, password)
+                for policy in records(result):
+                    if policy.get("default"):
+                        current_retention[name] = (policy["name"], parse_duration(policy["duration"]),
+                                                   parse_duration(policy["shardGroupDuration"]))
+                if name not in current_retention:
+                    raise InfluxDBError("database %s has no default retention policy" % name)
+
         current_grants = {}
         for name, user in users.items():
             if name in existing_users and not user["admin"] and user["grants"] is not None:
                 current_grants[name] = dict(rows(client.query("SHOW GRANTS FOR %s" % ident(name), admin, password)))
 
+        actions = plan(admin, existing_users, existing_databases, current_grants, databases, users,
+                       bad_passwords, p["exclusive"], current_retention, p["allow_retention_decrease"])
+        changes.extend(description for description, _ in actions)
+
         # Apply
-        for description, query in plan(admin, existing_users, existing_databases, current_grants,
-                                       p["databases"], users, bad_passwords, p["exclusive"]):
-            changes.append(description)
-            if not module.check_mode:
+        if not module.check_mode:
+            for description, query, login_user, login_password in admin_queries:
+                client.query(query, login_user, login_password)
+                applied.append(description)
+            password = p["admin_password"]
+            for description, query in actions:
                 client.query(query, admin, password)
+                applied.append(description)
         for warning in warnings:
             module.warn(warning)
         finish()
     except (InfluxDBError, ValueError) as e:
-        module.fail_json(msg=str(e), changes=changes)
+        module.fail_json(msg=str(e), changes=applied)
 
 
 if __name__ == "__main__":

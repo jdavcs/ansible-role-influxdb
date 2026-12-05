@@ -21,3 +21,4 @@
     databases: "{{ influxdb_databases }}"
     users: "{{ influxdb_users }}"
     exclusive: "{{ influxdb_users_exclusive }}"
+    allow_retention_decrease: "{{ influxdb_allow_retention_decrease }}"

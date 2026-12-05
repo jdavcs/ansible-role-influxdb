@@ -9,6 +9,7 @@
         _telegraf_pw: old-telegraf-pw
         _telegraf_db: db1
         _grafana_admin: false
+        _db1_retention: 30d
       ansible.builtin.include_role:
         name: "{{ lookup('ansible.builtin.env', 'MOLECULE_PROJECT_DIRECTORY') }}"
 
@@ -22,6 +23,8 @@
     _telegraf_pw: new-telegraf-pw
     _telegraf_db: db2
     _grafana_admin: true
+    _db1_retention: 7d
+    influxdb_allow_retention_decrease: true
   tasks:
     - name: Include role
       ansible.builtin.include_role:
@@ -35,6 +38,7 @@
         admin_password_previous: "{{ influxdb_admin_password_previous }}"
         databases: "{{ influxdb_databases }}"
         users: "{{ influxdb_users }}"
+        allow_retention_decrease: true
       register: _check
 
     - name: Assert check mode reports the changes
@@ -49,11 +53,55 @@
           - make grafana admin
           - grant WRITE on db2 to telegraf
           - revoke WRITE on db1 from telegraf
+          - set retention of db1 to 7d, shard 1d
 
-- name: Check mode changed nothing
+- name: Retention decrease refused
+  hosts: all
+  become: true
+  vars:
+    _telegraf_pw: new-telegraf-pw
+    _telegraf_db: db2
+    _grafana_admin: true
+    _db1_retention: 7d
+  tasks:
+    # Not in check mode: the refusal must come before any change, including
+    # the admin password change
+    - name: Shorten a retention without allow_retention_decrease
+      influxdb_objects:
+        admin_user: "{{ influxdb_admin_user }}"
+        admin_password: new-admin-pw
+        admin_password_previous: old-admin-pw
+        databases: "{{ influxdb_databases }}"
+        users: "{{ influxdb_users }}"
+      register: _refused
+      ignore_errors: true
+
+    - name: Assert the refusal
+      ansible.builtin.assert:
+        that:
+          - _refused is failed
+          - "'db1 from 30d to 7d' in _refused.msg"
+          - "'allow_retention_decrease' in _refused.msg"
+          - _refused.changes == []
+        fail_msg: "{{ _refused | to_json }}"
+
+- name: Check mode and the refusal changed nothing
   hosts: all
   become: true
   tasks:
+    - name: Retention of db1 is still 30d
+      ansible.builtin.uri:
+        url: http://localhost:8086/query
+        method: POST
+        body_format: form-urlencoded
+        body:
+          q: SHOW RETENTION POLICIES ON db1
+        url_username: admin
+        url_password: old-admin-pw
+        force_basic_auth: true
+      register: _rp
+      failed_when: _rp.json.results[0].series[0]['values'][0][1] != '720h0m0s'
+
     - name: Old passwords still work
       ansible.builtin.uri:
         url: http://localhost:8086/query
@@ -81,6 +129,8 @@
         _telegraf_pw: new-telegraf-pw
         _telegraf_db: db2
         _grafana_admin: true
+        _db1_retention: 7d
+        influxdb_allow_retention_decrease: true
       ansible.builtin.include_role:
         name: "{{ lookup('ansible.builtin.env', 'MOLECULE_PROJECT_DIRECTORY') }}"
 
@@ -139,6 +189,7 @@
     _telegraf_pw: new-telegraf-pw
     _telegraf_db: db2
     _grafana_admin: true
+    _db1_retention: 7d
     influxdb_users_exclusive: true
   tasks:
     - name: Run the module in check mode

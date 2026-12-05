@@ -1,9 +1,10 @@
 ---
 # Runs the role twice with different settings and verifies that the second
 # run applied them: new passwords (admin and a regular user), a grant moved
-# to another database, a user made admin. Single platform: the logic under
-# test is the HTTP API, not the OS. No idempotence step: the converge
-# playbook changes settings by design.
+# to another database, a user made admin, a retention shortened (refused
+# without influxdb_allow_retention_decrease, then allowed). Single
+# platform: the logic under test is the HTTP API, not the OS. No
+# idempotence step: the converge playbook changes settings by design.
 dependency:
   name: galaxy
   options:
@@ -29,7 +30,10 @@ provisioner:
       all:
         influxdb_auth_enabled: true
         influxdb_admin_user: admin
-        influxdb_databases: [db1, db2]
+        influxdb_databases:
+          - name: db1
+            retention: "{{ _db1_retention }}"
+          - db2
         influxdb_users:
           - user_name: telegraf
             user_password: "{{ _telegraf_pw }}"

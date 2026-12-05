@@ -39,8 +39,10 @@ influxdb_yum_repo_baseurl: https://repos.influxdata.com/stable/$basearch/main
 influxdb_users: []
 # Drop InfluxDB users that are not in influxdb_users (never the admin user)
 influxdb_users_exclusive: false
-# Databases to create
+# Databases to create: names, or {name, retention, shard_duration}
 influxdb_databases: []
+# Set to true for one run to shorten a database's retention (deletes data)
+influxdb_allow_retention_decrease: false
 # Set to the current admin password for one run to change it
 # influxdb_admin_password_previous:
 # Verify the TLS certificate when the role talks to InfluxDB over https

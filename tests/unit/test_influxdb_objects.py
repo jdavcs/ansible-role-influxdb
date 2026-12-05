@@ -8,7 +8,11 @@ import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "library"))
 
-from influxdb_objects import ident, normalize_users, plan, string  # noqa: E402
+from influxdb_objects import (  # noqa: E402
+    default_shard_duration, ident, normalize_databases, normalize_users, parse_duration, plan, string)
+
+H = 3600 * 10**9
+D = 24 * H
 
 
 def user(name, password="pw", admin=False, grants=None):
@@ -67,9 +71,10 @@ class TestNormalizeUsers(unittest.TestCase):
 
 class TestPlan(unittest.TestCase):
     def plan(self, existing_users=None, existing_databases=(), current_grants=None, databases=(), users=(),
-             bad_passwords=(), exclusive=False):
+             bad_passwords=(), exclusive=False, current_retention=None, allow_retention_decrease=False):
         return plan("admin", existing_users or {"admin": True}, list(existing_databases), current_grants or {},
-                    list(databases), normalize_users("admin", list(users)), set(bad_passwords), exclusive)
+                    normalize_databases(list(databases)), normalize_users("admin", list(users)), set(bad_passwords),
+                    exclusive, current_retention or {}, allow_retention_decrease)
 
     def test_nothing_to_do(self):
         actions = self.plan(
@@ -149,11 +154,150 @@ class TestPlan(unittest.TestCase):
                             users=[user("t", grants=[{"database": "db", "privilege": "READ"}])], exclusive=True)
         self.assertEqual(queries(actions), ['DROP USER "stray"', 'GRANT READ ON "db" TO "t"'])
 
+    def test_new_database_with_retention(self):
+        actions = self.plan(databases=[{"name": "db", "retention": "30d"}])
+        self.assertEqual(actions, [("create database db (retention 30d, shard 1d)",
+                                    'CREATE DATABASE "db" WITH DURATION 2592000s SHARD DURATION 86400s')])
+
+    def test_new_database_infinite_retention(self):
+        actions = self.plan(databases=[{"name": "db", "retention": "INF", "shard_duration": "1d"}])
+        self.assertEqual(queries(actions), ['CREATE DATABASE "db" WITH DURATION INF SHARD DURATION 86400s'])
+
+    def test_retention_unchanged(self):
+        actions = self.plan(existing_databases=["db"], databases=[{"name": "db", "retention": "30d"}],
+                            current_retention={"db": ("autogen", 30 * D, 1 * D)})
+        self.assertEqual(actions, [])
+
+    def test_retention_changed(self):
+        # shard duration is always set: ALTER with DURATION only keeps the old
+        # shard duration, and shrinking below it fails
+        actions = self.plan(existing_databases=["db"], databases=[{"name": "db", "retention": "1d"}],
+                            current_retention={"db": ("autogen", 0, 7 * D)}, allow_retention_decrease=True)
+        self.assertEqual(actions, [("set retention of db to 1d, shard 1h",
+                                    'ALTER RETENTION POLICY "autogen" ON "db" DURATION 86400s SHARD DURATION 3600s')])
+
+    def test_only_shard_changed(self):
+        actions = self.plan(existing_databases=["db"],
+                            databases=[{"name": "db", "retention": "30d", "shard_duration": "2d"}],
+                            current_retention={"db": ("autogen", 30 * D, 1 * D)})
+        self.assertEqual(queries(actions),
+                         ['ALTER RETENTION POLICY "autogen" ON "db" DURATION 2592000s SHARD DURATION 172800s'])
+
+    def test_retention_decrease_refused(self):
+        with self.assertRaises(ValueError) as cm:
+            self.plan(existing_databases=["db"], databases=[{"name": "db", "retention": "7d"}],
+                      current_retention={"db": ("autogen", 30 * D, 1 * D)})
+        self.assertIn("db from 30d to 7d", str(cm.exception))
+        self.assertIn("allow_retention_decrease", str(cm.exception))
+
+    def test_retention_decrease_from_infinite_refused(self):
+        with self.assertRaises(ValueError) as cm:
+            self.plan(existing_databases=["db"], databases=[{"name": "db", "retention": "3650d"}],
+                      current_retention={"db": ("autogen", 0, 7 * D)})
+        self.assertIn("db from INF to 3650d", str(cm.exception))
+
+    def test_retention_decreases_listed_together(self):
+        with self.assertRaises(ValueError) as cm:
+            self.plan(existing_databases=["a", "b"],
+                      databases=[{"name": "a", "retention": "7d"}, {"name": "b", "retention": "1d"}],
+                      current_retention={"a": ("autogen", 30 * D, 1 * D), "b": ("autogen", 0, 7 * D)})
+        self.assertIn("a from 30d to 7d", str(cm.exception))
+        self.assertIn("b from INF to 1d", str(cm.exception))
+
+    def test_retention_decrease_allowed(self):
+        actions = self.plan(existing_databases=["db"], databases=[{"name": "db", "retention": "7d"}],
+                            current_retention={"db": ("autogen", 30 * D, 1 * D)}, allow_retention_decrease=True)
+        self.assertEqual(queries(actions),
+                         ['ALTER RETENTION POLICY "autogen" ON "db" DURATION 604800s SHARD DURATION 86400s'])
+
+    def test_retention_increase_not_refused(self):
+        for target, current in (("90d", 30 * D), ("INF", 30 * D)):
+            actions = self.plan(existing_databases=["db"], databases=[{"name": "db", "retention": target}],
+                                current_retention={"db": ("autogen", current, 1 * D)})
+            self.assertEqual(len(actions), 1, target)
+
+    def test_shard_decrease_not_refused(self):
+        # a shorter shard duration deletes nothing
+        actions = self.plan(existing_databases=["db"],
+                            databases=[{"name": "db", "retention": "30d", "shard_duration": "1h"}],
+                            current_retention={"db": ("autogen", 30 * D, 1 * D)})
+        self.assertEqual(len(actions), 1)
+
+    def test_new_database_short_retention_not_refused(self):
+        actions = self.plan(databases=[{"name": "db", "retention": "1d"}])
+        self.assertEqual(len(actions), 1)
+
+    def test_retention_unmanaged(self):
+        actions = self.plan(existing_databases=["db"], databases=["db"],
+                            current_retention={"db": ("autogen", 30 * D, 1 * D)})
+        self.assertEqual(actions, [])
+
     def test_descriptions_have_no_passwords(self):
         actions = self.plan(existing_users={"admin": True, "t": False},
                             users=[user("t", "s3cret"), user("n", "s3cret")], bad_passwords=["t"])
         for description, _ in actions:
             self.assertNotIn("s3cret", description)
+
+
+class TestDurations(unittest.TestCase):
+    def test_parse(self):
+        self.assertEqual(parse_duration("30d"), 30 * D)
+        self.assertEqual(parse_duration("1w2d"), 9 * D)
+        self.assertEqual(parse_duration("90m"), 90 * 60 * 10**9)
+        self.assertEqual(parse_duration("INF"), 0)
+        self.assertEqual(parse_duration("inf"), 0)
+
+    def test_parse_show_format(self):
+        # SHOW RETENTION POLICIES prints Go durations
+        self.assertEqual(parse_duration("720h0m0s"), 30 * D)
+        self.assertEqual(parse_duration("0s"), 0)
+
+    def test_parse_rejects(self):
+        for value in ("", "30", "d", "30 d", "30days", "-1d", "1.5h"):
+            with self.assertRaises(ValueError, msg=value):
+                parse_duration(value)
+
+    def test_default_shard_duration(self):
+        # InfluxDB's rule, as observed on 1.13
+        self.assertEqual(default_shard_duration(0), 7 * D)
+        self.assertEqual(default_shard_duration(1 * H), 1 * H)
+        self.assertEqual(default_shard_duration(47 * H), 1 * H)
+        self.assertEqual(default_shard_duration(2 * D), 1 * D)
+        self.assertEqual(default_shard_duration(179 * D), 1 * D)
+        self.assertEqual(default_shard_duration(180 * D), 7 * D)
+
+
+class TestNormalizeDatabases(unittest.TestCase):
+    def test_forms(self):
+        dbs = normalize_databases(["a", {"name": "b"}, {"name": "c", "retention": "30d"},
+                                  {"name": "d", "retention": "INF", "shard_duration": "1d"}])
+        self.assertEqual(dbs["a"], None)
+        self.assertEqual(dbs["b"], None)
+        self.assertEqual(dbs["c"], {"duration": 30 * D, "shard": 1 * D, "text": "30d, shard 1d"})
+        self.assertEqual(dbs["d"], {"duration": 0, "shard": 1 * D, "text": "INF, shard 1d"})
+
+    def assertRejected(self, databases, fragment):
+        with self.assertRaises(ValueError) as cm:
+            normalize_databases(databases)
+        self.assertIn(fragment, str(cm.exception))
+
+    def test_duplicate(self):
+        self.assertRejected(["a", {"name": "a"}], "more than once")
+
+    def test_bad_duration(self):
+        self.assertRejected([{"name": "a", "retention": "30 days"}], "not a duration")
+
+    def test_too_short(self):
+        self.assertRejected([{"name": "a", "retention": "30m"}], "at least 1h")
+
+    def test_shard_longer_than_retention(self):
+        self.assertRejected([{"name": "a", "retention": "1d", "shard_duration": "7d"}], "longer than")
+
+    def test_shard_without_retention(self):
+        self.assertRejected([{"name": "a", "shard_duration": "1d"}], "without retention")
+
+    def test_unknown_key(self):
+        self.assertRejected([{"name": "a", "retension": "1d"}], "unknown")
 
 
 if __name__ == "__main__":

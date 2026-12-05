@@ -71,3 +71,27 @@
       ansible.builtin.assert:
         that:
           - _names == ['admin', 'grafana', 'telegraf']
+
+    - name: Show db1 retention policies
+      ansible.builtin.uri:
+        url: "{{ _uri }}/query"
+        method: POST
+        body_format: form-urlencoded
+        body:
+          q: SHOW RETENTION POLICIES ON db1
+        url_username: admin
+        url_password: new-admin-pw
+        force_basic_auth: true
+      register: _rps
+
+    - name: Assert db1's default policy changed in place to 7d, shard 1d
+      vars:
+        _cols: "{{ _rps.json.results[0].series[0].columns }}"
+        _rp: "{{ dict(_cols | zip(_rps.json.results[0].series[0]['values'][0])) }}"
+      ansible.builtin.assert:
+        that:
+          - _rps.json.results[0].series[0]['values'] | length == 1
+          - _rp.name == 'autogen'
+          - _rp.default
+          - _rp.duration == '168h0m0s'
+          - _rp.shardGroupDuration == '24h0m0s'

@@ -30,6 +30,7 @@ which have a different API and access model).
 | influxdb_users | `[]` ||
 | influxdb_users_exclusive | `false` ||
 | influxdb_databases | `[]` ||
+| influxdb_allow_retention_decrease | `false` | to shorten a retention |
 | influxdb_validate_certs | `true` ||
 | influxdb_ssl_certs |||
 | influxdb_ssl_certificate || yes, if `influxdb_ssl_certs` is defined |
@@ -46,7 +47,10 @@ they are dropped (except `influxdb_admin_user`). Run in check mode first
 
 ```yaml
 influxdb_databases:
-  - telegraf
+  - telegraf                # retention left alone
+  - name: galaxy
+    retention: 90d          # duration, or INF
+    shard_duration: 1d      # optional; InfluxDB's default for the duration
 influxdb_users:
   - user_name: telegraf
     user_password: "{{ vault_influxdb_telegraf_password }}"
@@ -63,6 +67,18 @@ influxdb_users:
     admin: true
 ```
 
+- With `retention`, the database's default retention policy (normally
+  `autogen`) is kept at that duration, changed in place, so queries that name
+  the policy keep working. Without it, retention is not touched.
+  `shard_duration` is always set (to InfluxDB's default for the duration if
+  not given): InfluxDB keeps the old shard duration when only the duration
+  changes, and refuses a duration shorter than the shard duration.
+- Shortening a retention (including from `INF`) makes InfluxDB delete the
+  data older than the new duration within 30 minutes. The role refuses it,
+  failing before it changes anything, unless
+  `influxdb_allow_retention_decrease` is true: set it for one run, after
+  checking the change with `--check --diff`. Lengthening a retention or
+  changing only the shard duration deletes nothing.
 - `grants` lists all of a user's privileges: any others are revoked, and an
   empty list revokes all of them. Without `grants`, a user's privileges are
   not touched. Grants are ignored for admin users.
