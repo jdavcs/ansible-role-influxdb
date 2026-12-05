@@ -64,7 +64,8 @@ Changes since 0.1. The role is for InfluxDB 1.x.
   `influxdb_query_log_enabled`, `influxdb_cache_max_memory_size`,
   `influxdb_http_host`.
 - Check mode and diff mode for users, databases and grants. A run that is
-  refused changes nothing; a run that fails reports the changes it applied.
+  refused changes nothing; a run that fails reports the changes it applied,
+  also when InfluxDB, or a proxy in front of it, sends an unexpected response.
 
 ### Fixed
 

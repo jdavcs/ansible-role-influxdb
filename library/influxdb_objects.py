@@ -105,6 +105,7 @@ changes:
 import base64
 import json
 import re
+import traceback
 
 from urllib.error import HTTPError
 from urllib.parse import urlencode
@@ -350,7 +351,8 @@ class Client(object):
         self.url = module.params["url"].rstrip("/")
 
     def request(self, path, query=None, user=None, password=None, method="POST"):
-        """Returns (status, parsed JSON body or None)."""
+        """Returns (status, body as a dict). A body that is not a JSON object
+        (an error page from a proxy, an empty body) becomes {"error": <its start>}."""
         headers = {"Content-Type": "application/x-www-form-urlencoded"}
         if user is not None:
             token = base64.b64encode(("%s:%s" % (user, password)).encode("utf-8")).decode("ascii")
@@ -369,20 +371,40 @@ class Client(object):
             status, body = e.code, e.read()
         except Exception as e:  # connection refused, TLS errors, ...
             raise InfluxDBError("cannot reach %s: %s" % (self.url, e))
-        try:
-            return status, json.loads(body) if body else None
-        except ValueError:
-            return status, None
+        return status, parse_body(body)
 
     def query(self, query, user, password):
         """Run a statement that must succeed. Returns its result dict."""
         status, body = self.request("/query", query, user, password)
         if status != 200:
-            raise InfluxDBError("HTTP %s: %s" % (status, (body or {}).get("error", body)))
-        result = body["results"][0]
+            raise InfluxDBError("HTTP %s: %s" % (status, shorten(body.get("error", body))))
+        results = body.get("results")
+        if not isinstance(results, list) or not results or not isinstance(results[0], dict):
+            raise InfluxDBError("unexpected response from InfluxDB: %s" % shorten(body.get("error", body)))
+        result = results[0]
         if "error" in result:
             raise InfluxDBError(result["error"])
         return result
+
+
+def shorten(value, limit=200):
+    text = value if isinstance(value, str) else repr(value)
+    return text if len(text) <= limit else text[:limit] + "..."
+
+
+def parse_body(body):
+    """A response body as a dict, whatever it holds."""
+    if isinstance(body, bytes):
+        body = body.decode("utf-8", "replace")
+    try:
+        data = json.loads(body) if body else None
+    except ValueError:
+        data = None
+    if isinstance(data, dict):
+        if "error" in data and not isinstance(data["error"], str):
+            data["error"] = shorten(data["error"])
+        return data
+    return {"error": shorten(body.strip()) if body else "empty response"}
 
 
 def records(result):
@@ -440,7 +462,7 @@ def main():
 
         # Admin credentials
         status, body = client.request("/query", "SHOW USERS", admin, password)
-        error = (body or {}).get("error", "")
+        error = body.get("error", "")
         if status == 403 and BOOTSTRAP_ERROR in error:
             changes.append("create user %s (admin)" % admin)
             if module.check_mode:
@@ -468,8 +490,8 @@ def main():
             # Logged in, but SHOW USERS needs admin privilege
             module.fail_json(msg="admin_user %s is not an admin: %s" % (admin, error), changes=applied)
         elif status != 200:
-            module.fail_json(msg="unexpected response from InfluxDB: HTTP %s: %s" % (status, error or body),
-                             changes=applied)
+            module.fail_json(msg="unexpected response from InfluxDB: HTTP %s: %s"
+                                 % (status, shorten(error or body)), changes=applied)
 
         # Current state
         existing_users = dict(rows(client.query("SHOW USERS", admin, password)))
@@ -536,6 +558,9 @@ def main():
         finish()
     except (InfluxDBError, ValueError) as e:
         module.fail_json(msg=str(e), changes=applied)
+    except Exception as e:  # a response of an unexpected shape, or a bug: still report what was applied
+        module.fail_json(msg="unexpected error: %s: %s" % (type(e).__name__, e), changes=applied,
+                         exception=traceback.format_exc())
 
 
 if __name__ == "__main__":

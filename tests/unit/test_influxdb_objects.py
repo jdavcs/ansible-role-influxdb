@@ -2,14 +2,20 @@
 
 Run from the role directory: python -m unittest discover -s tests/unit
 """
+import io
 import os
 import sys
 import unittest
+from types import SimpleNamespace
+from unittest import mock
+from urllib.error import HTTPError
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "library"))
 
+import influxdb_objects  # noqa: E402
 from influxdb_objects import (  # noqa: E402
-    default_shard_duration, ident, normalize_databases, normalize_users, parse_duration, plan, string)
+    Client, InfluxDBError, default_shard_duration, ident, normalize_databases, normalize_users, parse_duration,
+    plan, string)
 
 H = 3600 * 10**9
 D = 24 * H
@@ -298,6 +304,82 @@ class TestNormalizeDatabases(unittest.TestCase):
 
     def test_unknown_key(self):
         self.assertRejected([{"name": "a", "retension": "1d"}], "unknown")
+
+
+class FakeResponse(object):
+    def __init__(self, status, body):
+        self.status, self.body = status, body
+
+    def getcode(self):
+        return self.status
+
+    def read(self):
+        return self.body
+
+
+class TestClient(unittest.TestCase):
+    """Responses as InfluxDB, a proxy in front of it or a degraded server may send them."""
+
+    def client(self, status, body):
+        def fake_open_url(url, **kwargs):
+            if status != 200:
+                raise HTTPError(url, status, "error", {}, io.BytesIO(body))
+            return FakeResponse(status, body)
+        patcher = mock.patch.object(influxdb_objects, "open_url", fake_open_url)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        return Client(SimpleNamespace(params={"url": "http://influxdb:8086"}))
+
+    def assertQueryFails(self, status, body, fragment):
+        with self.assertRaisesRegex(InfluxDBError, fragment) as cm:
+            self.client(status, body).query("SHOW USERS", "admin", "pw")
+        return str(cm.exception)
+
+    def test_result(self):
+        result = self.client(200, b'{"results": [{"statement_id": 0}]}').query("SHOW USERS", "admin", "pw")
+        self.assertEqual(result, {"statement_id": 0})
+
+    def test_statement_error(self):
+        self.assertQueryFails(200, b'{"results": [{"error": "boom"}]}', "^boom$")
+
+    def test_http_error(self):
+        self.assertQueryFails(400, b'{"error": "bad query"}', "^HTTP 400: bad query$")
+
+    def test_http_error_not_json(self):
+        self.assertQueryFails(502, b"<html>Bad Gateway</html>", "HTTP 502: .*Bad Gateway")
+
+    def test_http_error_json_not_object(self):
+        self.assertQueryFails(500, b'"oops"', "HTTP 500: .*oops")
+
+    def test_not_json(self):
+        self.assertQueryFails(200, b"<html>hello</html>", "unexpected response.*hello")
+
+    def test_json_not_object(self):
+        self.assertQueryFails(200, b"[]", "unexpected response")
+
+    def test_empty_body(self):
+        self.assertQueryFails(200, b"", "unexpected response")
+
+    def test_no_results(self):
+        self.assertQueryFails(200, b'{"foo": 1}', "unexpected response")
+
+    def test_empty_results(self):
+        self.assertQueryFails(200, b'{"results": []}', "unexpected response")
+
+    def test_result_not_object(self):
+        self.assertQueryFails(200, b'{"results": ["x"]}', "unexpected response")
+
+    def test_long_body_shortened(self):
+        message = self.assertQueryFails(502, b"x" * 5000, "HTTP 502")
+        self.assertLess(len(message), 400)
+
+    def test_request_body_is_always_an_object(self):
+        # Callers read the "error" key of any response
+        for body in (b"[]", b'"x"', b"null", b"not json", b""):
+            status, parsed = self.client(403, body).request("/query", "SHOW USERS", "admin", "pw")
+            self.assertEqual(status, 403)
+            self.assertIsInstance(parsed, dict)
+            self.assertIsInstance(parsed.get("error", ""), str)
 
 
 if __name__ == "__main__":
