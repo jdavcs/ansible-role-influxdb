@@ -22,7 +22,7 @@ Servers on `usegalaxy_org.stats` or `usegalaxy_eu.influxdb`: see
   `dj-wasabi.telegraf` to do it. Both can run on one host (tested with
   `dj-wasabi.telegraf` 0.15.0); see "Package repository" in the README. Set
   `influxdb_manage_repo: false` if something else manages the repository.
-- Variables the role no longer uses fail the run, naming what to do instead:
+- Variables the role no longer uses (remove them; the role ignores them):
   - `influxdb_https_enabled`, `influxdb_http_protocol`, `influxdb_ssl_certs`,
     `influxdb_ssl_certificate`, `influxdb_ssl_certificate_key`: InfluxDB's
     built-in TLS is no longer configured. InfluxDB serves plain HTTP; put a

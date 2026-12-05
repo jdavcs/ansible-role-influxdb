@@ -24,7 +24,7 @@ molecule test --all                            # every scenario
 | scenario | platforms | covers |
 |:---|:---|:---|
 | `default` | Rocky 9, Ubuntu 22.04 and 24.04, Debian 13 | install, config, auth, users, grants, name quoting, no start timeout, idempotence, check mode |
-| `reconcile` | Ubuntu 24.04 | changes on a second run: passwords (admin included), grants, admin flag, retention and its guard, exclusive users, failure messages, removed variables, invalid config refused, restart without other roles' handlers, signing key checked, package lists refreshed only when needed |
+| `reconcile` | Ubuntu 24.04 | changes on a second run: passwords (admin included), grants, admin flag, retention and its guard, exclusive users, failure messages, invalid config refused, restart without other roles' handlers, signing key checked, package lists refreshed only when needed |
 | `noauth` | Ubuntu 24.04 | authentication disabled (passed as a string), non-default data directory, a shorter start timeout, the API bound to the host address, check mode |
 | `upgrade` | Ubuntu 24.04 | a host that already runs an older InfluxDB with data: the role takes it over, then upgrades the package; the new version runs and the data survives |
 | `distropkg` | Ubuntu 24.04 | without the InfluxData repository, the distribution's InfluxDB 1.6.7 is refused |

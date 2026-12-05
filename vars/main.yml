@@ -14,15 +14,3 @@ __influxdb_api_host: >-
 __influxdb_http_service_uri: >-
   http://{{ ('[' ~ __influxdb_api_host ~ ']') if (':' in __influxdb_api_host
   and not __influxdb_api_host.startswith('[')) else __influxdb_api_host }}:{{ __influxdb_http_port }}
-
-# Variables the role no longer uses, refused so that a setting is not
-# silently ignored: name -> what to do instead
-__influxdb_removed_vars:
-  influxdb_https_enabled: &no_tls InfluxDB's built-in TLS is not configured; put a TLS reverse proxy in front, see the README
-  influxdb_http_protocol: *no_tls
-  influxdb_ssl_certs: *no_tls
-  influxdb_ssl_certificate: *no_tls
-  influxdb_ssl_certificate_key: *no_tls
-  influxdb_user: the service always runs as influxdb; set influxdb_var_dir for a non-standard data directory
-  influxdb_conf_dir: fixed at /etc/influxdb, the only path the package's start script reads
-  influxdb_service_name: fixed at influxdb, the package's unit

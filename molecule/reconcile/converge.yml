@@ -179,41 +179,6 @@
           - "'plain is not an admin' in _not_admin.msg"
         fail_msg: "{{ [_wrong.msg, _both_wrong.msg, _not_admin.msg] }}"
 
-- name: Variables the role no longer uses are refused
-  hosts: all
-  become: true
-  tasks:
-    - name: Run the role with removed variables
-      block:
-        - name: Include role
-          vars:
-            influxdb_admin_password: new-admin-pw
-            _telegraf_pw: new-telegraf-pw
-            _telegraf_db: db2
-            _grafana_admin: true
-            _db1_retention: 7d
-            influxdb_https_enabled: true
-            influxdb_user: influx
-            influxdb_conf_dir: /etc/influx
-            influxdb_service_name: influxd
-          ansible.builtin.include_role:
-            name: "{{ lookup('ansible.builtin.env', 'MOLECULE_PROJECT_DIRECTORY') }}"
-
-        - name: The role should have failed
-          ansible.builtin.fail:
-            msg: removed variables were accepted
-      rescue:
-        - name: Assert the message names each variable
-          ansible.builtin.assert:
-            that:
-              - ansible_failed_task.name is search('no longer use')
-              - "'influxdb_https_enabled' in ansible_failed_result.msg"
-              - "'influxdb_user ' in ansible_failed_result.msg"
-              - "'influxdb_conf_dir' in ansible_failed_result.msg"
-              - "'influxdb_service_name' in ansible_failed_result.msg"
-              - "'influxdb_ssl_certs' not in ansible_failed_result.msg"
-            fail_msg: "{{ ansible_failed_task.name }}: {{ ansible_failed_result.msg }}"
-
 - name: An empty admin user is refused before anything changes
   hosts: all
   become: true

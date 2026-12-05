@@ -85,7 +85,7 @@ hosts instead, set `influxdb_http_bind_address: ":8086"`.
 | `influxdb_data_query_log_enabled` | `influxdb_query_log_enabled` |
 | `influxdb_http_log_enabled` | same name (default false) |
 | `influxdb_reporting_disabled` | same name (default true) |
-| `influxdb_user`, `influxdb_config_dir` | none (the role refuses `influxdb_user`) |
+| `influxdb_user`, `influxdb_config_dir` | none: remove them |
 | other `[section]` settings | not configurable: the role's template |
 
 - The old role's `/etc/influxdb/influxdb.generated.conf` is no longer used

@@ -7,15 +7,6 @@
       - influxdb_admin_password | default('', true) | string | length > 0
     fail_msg: influxdb_admin_user and influxdb_admin_password must be set, and not empty
 
-- name: Fail on variables the role no longer uses
-  ansible.builtin.assert:
-    that: _influxdb_removed_set | length == 0
-    fail_msg: >-
-      No longer used by this role, remove:
-      {% for name in _influxdb_removed_set %}{{ name }} ({{ __influxdb_removed_vars[name] }}){{ '' if loop.last else '; ' }}{% endfor %}
-  vars:
-    _influxdb_removed_set: "{{ q('ansible.builtin.varnames', '^(' ~ (__influxdb_removed_vars | list | join('|')) ~ ')$') | sort }}"
-
 - name: Include install tasks
   ansible.builtin.include_tasks: "{{ ansible_facts['os_family'] | lower }}.yml"
 
