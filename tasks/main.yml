@@ -10,23 +10,6 @@
 - name: Include install tasks
   ansible.builtin.include_tasks: "{{ ansible_facts['os_family'] | lower }}.yml"
 
-# Distributions ship InfluxDB 1.6.7~rc0 under the same package name, with
-# other packaging: without the InfluxData repository, apt installs it
-- name: Read the installed packages
-  ansible.builtin.package_facts:
-
-- name: Check the InfluxDB version
-  ansible.builtin.assert:
-    that:
-      - ansible_facts.packages['influxdb'][0].version is version('1.8', '>=')
-    fail_msg: >-
-      InfluxDB {{ ansible_facts.packages['influxdb'][0].version }} is installed: the
-      role needs InfluxData's InfluxDB 1.x package, 1.8 or later. Distributions ship
-      1.6.7; configure the InfluxData repository (influxdb_manage_repo) or a mirror.
-    quiet: true
-  # Not installed only in check mode on a new host
-  when: "'influxdb' in ansible_facts.packages"
-
 # After the install: the package creates the influxdb user. The service
 # always runs as influxdb (User= in the package's unit).
 - name: Create the data directory

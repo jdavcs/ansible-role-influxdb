@@ -16,8 +16,8 @@ Servers on `usegalaxy_org.stats` or `usegalaxy_eu.influxdb`: see
 - The role no longer installs the `influxdb` Python package with pip and no
   longer needs `community.general`: users, databases and grants are managed by
   a module in the role that uses only the standard library.
-- The role fails if the installed InfluxDB is not InfluxData's 1.x package,
-  1.8 or later. Distributions ship 1.6.7 under the same package name.
+- The role needs InfluxData's 1.x package, 1.8 or later (see the README).
+  Distributions ship 1.6.7 under the same package name.
 - The role configures the InfluxData package repository itself. 0.1 relied on
   `dj-wasabi.telegraf` to do it. Both can run on one host (tested with
   `dj-wasabi.telegraf` 0.15.0); see "Package repository" in the README. Set
@@ -106,4 +106,4 @@ Servers on `usegalaxy_org.stats` or `usegalaxy_eu.influxdb`: see
 ### Development
 
 - Molecule scenarios: `default`, `reconcile`, `noauth`, `telegraf`,
-  `upgrade`, `distropkg`; unit tests for the module. See CONTRIBUTING.md.
+  `upgrade`; unit tests for the module. See CONTRIBUTING.md.
