@@ -14,8 +14,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "library"
 
 import influxdb_objects  # noqa: E402
 from influxdb_objects import (  # noqa: E402
-    Client, InfluxDBError, default_shard_duration, ident, normalize_databases, normalize_users, parse_duration,
-    plan, string)
+    Client, InfluxDBError, MayHaveApplied, UnknownOutcome, apply, default_shard_duration, ident,
+    normalize_databases, normalize_users, parse_duration, plan, string)
 
 H = 3600 * 10**9
 D = 24 * H
@@ -373,6 +373,31 @@ class TestClient(unittest.TestCase):
         message = self.assertQueryFails(502, b"x" * 5000, "HTTP 502")
         self.assertLess(len(message), 400)
 
+    def assertOutcome(self, status, body, unknown):
+        with self.assertRaises(InfluxDBError) as cm:
+            self.client(status, body).query("CREATE DATABASE a", "admin", "pw")
+        self.assertEqual(isinstance(cm.exception, UnknownOutcome), unknown, str(cm.exception))
+
+    def test_influxdb_errors_are_definite(self):
+        self.assertOutcome(200, b'{"results": [{"error": "boom"}]}', False)
+        self.assertOutcome(400, b'{"error": "bad query"}', False)
+        self.assertOutcome(401, b'{"error": "authorization failed"}', False)
+
+    def test_unreadable_responses_are_unknown(self):
+        # A proxy timed out waiting for InfluxDB, or something else answered
+        self.assertOutcome(504, b"<html>Gateway Timeout</html>", True)
+        self.assertOutcome(502, b"", True)
+        self.assertOutcome(200, b"<html>hello</html>", True)
+        self.assertOutcome(200, b'{"results": []}', True)
+
+    def test_no_response_is_unknown(self):
+        def fake_open_url(url, **kwargs):
+            raise TimeoutError("timed out")
+        with mock.patch.object(influxdb_objects, "open_url", fake_open_url):
+            client = Client(SimpleNamespace(params={"url": "http://influxdb:8086"}))
+            with self.assertRaisesRegex(UnknownOutcome, "timed out"):
+                client.query("CREATE DATABASE a", "admin", "pw")
+
     def test_request_body_is_always_an_object(self):
         # Callers read the "error" key of any response
         for body in (b"[]", b'"x"', b"null", b"not json", b""):
@@ -380,6 +405,47 @@ class TestClient(unittest.TestCase):
             self.assertEqual(status, 403)
             self.assertIsInstance(parsed, dict)
             self.assertIsInstance(parsed.get("error", ""), str)
+
+
+class FakeClient(object):
+    def __init__(self, fail_at=None, error=None):
+        self.sent, self.fail_at, self.error = [], fail_at, error
+
+    def query(self, query, user, password):
+        self.sent.append((query, user, password))
+        if len(self.sent) == self.fail_at:
+            raise self.error
+        return {}
+
+
+class TestApply(unittest.TestCase):
+    statements = [("create a", "A", "admin", "old"), ("create b", "B", "admin", "new"),
+                  ("create c", "C", "admin", "new")]
+
+    def test_all_applied(self):
+        client, applied = FakeClient(), []
+        apply(client, self.statements, applied)
+        self.assertEqual(applied, ["create a", "create b", "create c"])
+        self.assertEqual(client.sent, [("A", "admin", "old"), ("B", "admin", "new"), ("C", "admin", "new")])
+
+    def test_refused_statement_not_applied(self):
+        client, applied = FakeClient(2, InfluxDBError("database exists")), []
+        with self.assertRaises(InfluxDBError) as cm:
+            apply(client, self.statements, applied)
+        self.assertNotIsInstance(cm.exception, MayHaveApplied)
+        self.assertEqual(str(cm.exception), "database exists")
+        self.assertEqual(applied, ["create a"])
+        self.assertEqual(len(client.sent), 2)
+
+    def test_unknown_outcome_named(self):
+        client, applied = FakeClient(2, UnknownOutcome("no response from InfluxDB: timed out")), []
+        with self.assertRaises(MayHaveApplied) as cm:
+            apply(client, self.statements, applied)
+        self.assertEqual(cm.exception.description, "create b")
+        self.assertIn("create b may have been applied", str(cm.exception))
+        self.assertIn("timed out", str(cm.exception))
+        self.assertEqual(applied, ["create a"])
+        self.assertEqual(len(client.sent), 2)
 
 
 if __name__ == "__main__":

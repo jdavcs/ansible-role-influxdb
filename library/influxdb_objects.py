@@ -100,6 +100,14 @@ changes:
   type: list
   elements: str
   sample: ["create user telegraf", "grant WRITE on telegraf to telegraf"]
+uncertain:
+  description: >-
+    On failure, a change that was sent but whose response was lost or
+    unreadable: it may or may not have been applied, and is not in changes.
+  returned: when the response to a change was lost
+  type: list
+  elements: str
+  sample: ["set password for telegraf"]
 """
 
 import base64
@@ -120,6 +128,18 @@ BOOTSTRAP_ERROR = "create admin user first"
 
 class InfluxDBError(Exception):
     pass
+
+
+class UnknownOutcome(InfluxDBError):
+    """A request may have reached InfluxDB, but its response was lost or is
+    not InfluxDB's: a statement sent with it may or may not have been run."""
+
+
+class MayHaveApplied(InfluxDBError):
+    def __init__(self, description, cause):
+        InfluxDBError.__init__(self, "%s may have been applied (%s); rerun to see the current state"
+                               % (description, cause))
+        self.description = description
 
 
 # ---------------------------------------------------------------------------
@@ -353,6 +373,14 @@ class Client(object):
     def request(self, path, query=None, user=None, password=None, method="POST"):
         """Returns (status, body as a dict). A body that is not a JSON object
         (an error page from a proxy, an empty body) becomes {"error": <its start>}."""
+        status, raw = self.send(path, query, user, password, method)
+        body = json_object(raw)
+        if body is None:
+            body = {"error": shorten(text(raw).strip()) if raw else "empty response"}
+        return status, body
+
+    def send(self, path, query, user, password, method):
+        """Returns (status, raw body)."""
         headers = {"Content-Type": "application/x-www-form-urlencoded"}
         if user is not None:
             token = base64.b64encode(("%s:%s" % (user, password)).encode("utf-8")).decode("ascii")
@@ -369,18 +397,27 @@ class Client(object):
             status, body = response.getcode(), response.read()
         except HTTPError as e:
             status, body = e.code, e.read()
-        except Exception as e:  # connection refused, TLS errors, ...
-            raise InfluxDBError("cannot reach %s: %s" % (self.url, e))
-        return status, parse_body(body)
+        except Exception as e:  # connection refused, timeout, TLS errors, ...
+            raise UnknownOutcome("no response from %s: %s" % (self.url, e))
+        return status, body
 
     def query(self, query, user, password):
-        """Run a statement that must succeed. Returns its result dict."""
-        status, body = self.request("/query", query, user, password)
+        """Run a statement that must succeed. Returns its result dict.
+
+        Raises InfluxDBError if InfluxDB refused it, UnknownOutcome if the
+        response does not say."""
+        status, raw = self.send("/query", query, user, password, "POST")
+        body = json_object(raw)
         if status != 200:
-            raise InfluxDBError("HTTP %s: %s" % (status, shorten(body.get("error", body))))
-        results = body.get("results")
+            if body is not None and isinstance(body.get("error"), str):
+                raise InfluxDBError("HTTP %s: %s" % (status, shorten(body["error"])))
+            # e.g. a proxy's 502 or 504: InfluxDB may have run the statement
+            raise UnknownOutcome("unexpected response from InfluxDB: HTTP %s: %s"
+                                 % (status, shorten(text(raw).strip() or "empty response")))
+        results = (body or {}).get("results")
         if not isinstance(results, list) or not results or not isinstance(results[0], dict):
-            raise InfluxDBError("unexpected response from InfluxDB: %s" % shorten(body.get("error", body)))
+            raise UnknownOutcome("unexpected response from InfluxDB: %s"
+                                 % shorten(text(raw).strip() or "empty response"))
         result = results[0]
         if "error" in result:
             raise InfluxDBError(result["error"])
@@ -392,19 +429,33 @@ def shorten(value, limit=200):
     return text if len(text) <= limit else text[:limit] + "..."
 
 
-def parse_body(body):
-    """A response body as a dict, whatever it holds."""
-    if isinstance(body, bytes):
-        body = body.decode("utf-8", "replace")
+def text(raw):
+    return raw.decode("utf-8", "replace") if isinstance(raw, bytes) else (raw or "")
+
+
+def json_object(raw):
+    """A response body's JSON object, or None if it holds something else.
+    A non-string "error" is made a string: callers search it."""
     try:
-        data = json.loads(body) if body else None
+        data = json.loads(text(raw)) if raw else None
     except ValueError:
-        data = None
-    if isinstance(data, dict):
-        if "error" in data and not isinstance(data["error"], str):
-            data["error"] = shorten(data["error"])
-        return data
-    return {"error": shorten(body.strip()) if body else "empty response"}
+        return None
+    if not isinstance(data, dict):
+        return None
+    if "error" in data and not isinstance(data["error"], str):
+        data["error"] = shorten(data["error"])
+    return data
+
+
+def apply(client, statements, applied):
+    """Run (description, query, login user, login password) statements in
+    order, appending each description to applied once InfluxDB has run it."""
+    for description, query, user, password in statements:
+        try:
+            client.query(query, user, password)
+        except UnknownOutcome as e:
+            raise MayHaveApplied(description, e)
+        applied.append(description)
 
 
 def records(result):
@@ -546,16 +597,14 @@ def main():
 
         # Apply
         if not module.check_mode:
-            for description, query, login_user, login_password in admin_queries:
-                client.query(query, login_user, login_password)
-                applied.append(description)
             password = p["admin_password"]
-            for description, query in actions:
-                client.query(query, admin, password)
-                applied.append(description)
+            apply(client, admin_queries + [(description, query, admin, password) for description, query in actions],
+                  applied)
         for warning in warnings:
             module.warn(warning)
         finish()
+    except MayHaveApplied as e:
+        module.fail_json(msg=str(e), changes=applied, uncertain=[e.description])
     except (InfluxDBError, ValueError) as e:
         module.fail_json(msg=str(e), changes=applied)
     except Exception as e:  # a response of an unexpected shape, or a bug: still report what was applied

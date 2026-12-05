@@ -66,6 +66,7 @@ Changes since 0.1. The role is for InfluxDB 1.x.
 - Check mode and diff mode for users, databases and grants. A run that is
   refused changes nothing; a run that fails reports the changes it applied,
   also when InfluxDB, or a proxy in front of it, sends an unexpected response.
+  A change whose response was lost is listed in `uncertain`.
 
 ### Fixed
 

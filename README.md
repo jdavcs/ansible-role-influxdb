@@ -101,9 +101,12 @@ influxdb_users:
   admin user not at all).
 - The work is done by the module in `library/influxdb_objects.py`, which needs
   nothing beyond Python on the target. It supports check mode and lists its
-  changes (without passwords) in its output and with `--diff`. Check mode
-  needs InfluxDB to be installed and running: on a new host, the role's first
-  run cannot be checked.
+  changes (without passwords) in its output and with `--diff`. If it fails,
+  `changes` lists what it applied; a change whose response was lost (a
+  timeout, a proxy error) is listed in `uncertain`, as it may or may not have
+  been applied. Rerunning is safe: the module reads the current state first.
+  Check mode needs InfluxDB to be installed and running: on a new host, the
+  role's first run cannot be checked.
 
 ## Example Playbook
 
