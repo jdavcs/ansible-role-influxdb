@@ -4,8 +4,16 @@
 __influxdb_service_name: influxdb
 __influxdb_conf_dir: /etc/influxdb
 
-__influxdb_http_port: "{{ influxdb_http_bind_address.split(':')[-1] }}"
-influxdb_http_service_uri: "http://{{ influxdb_http_host }}:{{ __influxdb_http_port }}"
+# Where the role reaches the API: influxdb_http_host, or the bind address's
+# host (localhost if InfluxDB listens on all interfaces). IPv6 in brackets
+__influxdb_bind_host: "{{ influxdb_http_bind_address.rpartition(':')[0] }}"
+__influxdb_http_port: "{{ influxdb_http_bind_address.rpartition(':')[2] }}"
+__influxdb_api_host: >-
+  {{ influxdb_http_host | default('localhost' if __influxdb_bind_host in ['', '0.0.0.0', '[::]']
+  else __influxdb_bind_host, true) }}
+__influxdb_http_service_uri: >-
+  http://{{ ('[' ~ __influxdb_api_host ~ ']') if (':' in __influxdb_api_host
+  and not __influxdb_api_host.startswith('[')) else __influxdb_api_host }}:{{ __influxdb_http_port }}
 
 # Variables the role no longer uses, refused so that a setting is not
 # silently ignored: name -> what to do instead

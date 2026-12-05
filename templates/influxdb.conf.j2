@@ -41,7 +41,7 @@ bind-address = "127.0.0.1:8088"
 [http]
   enabled = true
   bind-address = "{{ influxdb_http_bind_address }}"
-  auth-enabled = {{ influxdb_auth_enabled | ternary('true', 'false') }}
+  auth-enabled = {{ influxdb_auth_enabled | bool | lower }}
   log-enabled = {{ influxdb_http_log_enabled | bool | lower }}
   write-tracing = false
   pprof-enabled = false

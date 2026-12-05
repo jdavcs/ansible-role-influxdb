@@ -2,6 +2,8 @@
 - name: Verify
   hosts: all
   become: true
+  vars:
+    _uri: "http://{{ ansible_facts['default_ipv4']['address'] }}:8086"
   tasks:
     - name: Start timeout of the service
       ansible.builtin.systemd_service:
@@ -16,7 +18,7 @@
 
     - name: Queries work without credentials
       ansible.builtin.uri:
-        url: http://localhost:8086/query
+        url: "{{ _uri }}/query"
         method: POST
         body_format: form-urlencoded
         body:
@@ -33,7 +35,7 @@
 
     - name: Show telegraf grants
       ansible.builtin.uri:
-        url: http://localhost:8086/query
+        url: "{{ _uri }}/query"
         method: POST
         body_format: form-urlencoded
         body:
@@ -47,6 +49,7 @@
 
     - name: Run the module again
       influxdb_objects:
+        url: "{{ _uri }}"
         admin_user: "{{ influxdb_admin_user }}"
         admin_password: "{{ influxdb_admin_password }}"
         databases: "{{ influxdb_databases }}"

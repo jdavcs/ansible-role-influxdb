@@ -71,8 +71,9 @@ Changes since 0.1. The role is for InfluxDB 1.x.
 - The config is checked with `influxd config` before it is written: a syntax
   error or an invalid value fails the run and leaves the running config alone.
 - `influxdb_reporting_disabled`, `influxdb_http_log_enabled`,
-  `influxdb_query_log_enabled`, `influxdb_cache_max_memory_size`,
-  `influxdb_http_host`.
+  `influxdb_query_log_enabled`, `influxdb_cache_max_memory_size`.
+- `influxdb_http_host`, the host the role reaches the API on. By default the
+  bind address's host, or `localhost` if InfluxDB listens on all interfaces.
 - Check mode and diff mode for users, databases and grants. A run that is
   refused changes nothing; a run that fails reports the changes it applied,
   also when InfluxDB, or a proxy in front of it, sends an unexpected response.
@@ -80,6 +81,10 @@ Changes since 0.1. The role is for InfluxDB 1.x.
 
 ### Fixed
 
+- Boolean variables are read as booleans: `-e influxdb_auth_enabled=false`
+  passes the string `"false"`, which counted as true.
+- An empty `influxdb_admin_user` or `influxdb_admin_password` fails the first
+  check instead of a later step.
 - `influxdb_upgrade` restarts InfluxDB when the package changes: the package
   does not, so 0.1 left the old version running.
 - The role restarts InfluxDB with tasks instead of handlers, so it no longer

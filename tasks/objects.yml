@@ -1,7 +1,7 @@
 ---
 - name: Wait for the InfluxDB HTTP API
   ansible.builtin.uri:
-    url: "{{ influxdb_http_service_uri }}/ping"
+    url: "{{ __influxdb_http_service_uri }}/ping"
     status_code: 204
   register: _influxdb_ping
   until: _influxdb_ping.status == 204
@@ -12,7 +12,7 @@
 # library/influxdb_objects.py
 - name: Manage InfluxDB users, databases and grants
   influxdb_objects:
-    url: "{{ influxdb_http_service_uri }}"
+    url: "{{ __influxdb_http_service_uri }}"
     admin_user: "{{ influxdb_admin_user }}"
     admin_password: "{{ influxdb_admin_password }}"
     admin_password_previous: "{{ influxdb_admin_password_previous | default(omit) }}"

@@ -20,9 +20,8 @@ which have a different API and access model).
 | influxdb_cache_max_memory_size | `1g` ||
 | influxdb_systemd_start_timeout | `1h` | how long systemd waits for a start |
 | influxdb_auth_enabled | `true` ||
-| influxdb_http_host | `localhost` | host the role uses to reach the API |
+| influxdb_http_host | the bind address's host | host the role uses to reach the API; `localhost` if InfluxDB listens on all interfaces |
 | influxdb_http_bind_address | `127.0.0.1:8086` ||
-| influxdb_http_service_uri | `http://` + host + port of bind_address ||
 | influxdb_admin_user || required |
 | influxdb_admin_password || required |
 | influxdb_admin_password_previous || to change the admin password |

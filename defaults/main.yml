@@ -28,8 +28,9 @@ influxdb_auth_enabled: true
 # clients on other hosts, put a TLS reverse proxy (nginx) in front; ":8086"
 # accepts plain HTTP from anywhere
 influxdb_http_bind_address: "127.0.0.1:8086"
-# Host the role uses to reach the HTTP API on this machine
-influxdb_http_host: localhost
+# Host the role uses to reach the HTTP API on this machine. Default: the bind
+# address's host, or localhost if InfluxDB listens on all interfaces
+# influxdb_http_host:
 
 # Configure the InfluxData package repository. Set to false if something else
 # manages it (e.g. a local mirror). Coexists with dj-wasabi.telegraf, which

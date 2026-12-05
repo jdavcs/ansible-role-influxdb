@@ -3,9 +3,9 @@
 - name: Verify required variables are defined
   ansible.builtin.assert:
     that:
-      - influxdb_admin_user is defined
-      - influxdb_admin_password is defined
-    fail_msg: "Required variable is not defined. See role documentation for required variables."
+      - influxdb_admin_user | default('', true) | string | length > 0
+      - influxdb_admin_password | default('', true) | string | length > 0
+    fail_msg: influxdb_admin_user and influxdb_admin_password must be set, and not empty
 
 - name: Fail on variables the role no longer uses
   ansible.builtin.assert:

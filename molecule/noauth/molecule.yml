@@ -1,7 +1,7 @@
 ---
-# The role with authentication disabled, a non-default data directory and a
-# shorter start timeout. Single platform: the logic under test is the HTTP
-# API, not the OS.
+# The role with authentication disabled, a non-default data directory, a
+# shorter start timeout, and the API bound to the host's address only.
+# Single platform: the logic under test is the HTTP API, not the OS.
 # Collections only: the galaxy dependency warns when there is no roles file
 dependency:
   name: shell
@@ -25,7 +25,10 @@ provisioner:
   inventory:
     group_vars:
       all:
-        influxdb_auth_enabled: false
+        # A string, as -e passes it
+        influxdb_auth_enabled: "false"
+        # The role works out the host to reach the API on
+        influxdb_http_bind_address: "{{ ansible_facts['default_ipv4']['address'] }}:8086"
         # non-default data directory
         influxdb_var_dir: /srv/influxdb
         influxdb_systemd_start_timeout: 10min

@@ -214,6 +214,34 @@
               - "'influxdb_ssl_certs' not in ansible_failed_result.msg"
             fail_msg: "{{ ansible_failed_task.name }}: {{ ansible_failed_result.msg }}"
 
+- name: An empty admin user is refused before anything changes
+  hosts: all
+  become: true
+  tasks:
+    - name: Run the role with an empty admin user
+      block:
+        - name: Include role
+          vars:
+            influxdb_admin_user: ""
+            influxdb_admin_password: new-admin-pw
+            _telegraf_pw: new-telegraf-pw
+            _telegraf_db: db2
+            _grafana_admin: true
+            _db1_retention: 7d
+          ansible.builtin.include_role:
+            name: "{{ lookup('ansible.builtin.env', 'MOLECULE_PROJECT_DIRECTORY') }}"
+
+        - name: The role should have failed
+          ansible.builtin.fail:
+            msg: an empty admin user was accepted
+      rescue:
+        - name: Assert the first check failed, naming the variable
+          ansible.builtin.assert:
+            that:
+              - ansible_failed_task.name is search('required variables')
+              - ansible_failed_result.msg is search('influxdb_admin_user')
+            fail_msg: "{{ ansible_failed_task.name }}: {{ ansible_failed_result.msg }}"
+
 - name: An invalid config is refused before it is written
   hosts: all
   become: true
