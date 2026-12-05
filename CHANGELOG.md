@@ -83,6 +83,8 @@ Changes since 0.1. The role is for InfluxDB 1.x.
   it, sends an unexpected response. A change whose response was lost (a
   timeout, a 5xx) is listed in `uncertain`; one that was never sent
   (connection refused) is not.
+- Check mode shows a retention decrease, with a warning that a real run
+  fails unless it is allowed.
 - The role reaches the API directly: an `http_proxy` in the environment,
   which would see the credentials, is ignored.
 

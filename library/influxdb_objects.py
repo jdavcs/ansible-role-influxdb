@@ -136,6 +136,14 @@ class UnknownOutcome(InfluxDBError):
     not InfluxDB's: a statement sent with it may or may not have been run."""
 
 
+class RetentionDecrease(ValueError):
+    def __init__(self, decreases):
+        ValueError.__init__(self, "shortening a retention deletes the data older than the new duration (%s); set "
+                                  "influxdb_allow_retention_decrease (the module's allow_retention_decrease) to do it"
+                            % ", ".join(decreases))
+        self.decreases = decreases
+
+
 class MayHaveApplied(InfluxDBError):
     def __init__(self, description, cause):
         InfluxDBError.__init__(self, "%s may have been applied (%s); rerun to see the current state"
@@ -355,8 +363,7 @@ def plan(admin_user, existing_users, existing_databases, current_grants, databas
                                 % (ident(policy), ident(name), format_duration(retention["duration"]),
                                    format_duration(retention["shard"]))))
     if decreases and not allow_retention_decrease:
-        raise ValueError("shortening a retention deletes the data older than the new duration (%s); set "
-                         "allow_retention_decrease to do it" % ", ".join(decreases))
+        raise RetentionDecrease(decreases)
 
     for name, user in users.items():
         if name not in existing_users:
@@ -495,6 +502,14 @@ def not_sent(error):
     return isinstance(reason, (ConnectionRefusedError, socket.gaierror))
 
 
+def valid_result(body):
+    """The result of a well-formed, successful response body, or None."""
+    results = body.get("results")
+    if isinstance(results, list) and results and isinstance(results[0], dict) and "error" not in results[0]:
+        return results[0]
+    return None
+
+
 def apply(client, statements, applied):
     """Run (description, query, login user, login password) statements in
     order, appending each description to applied once InfluxDB has run it."""
@@ -568,12 +583,17 @@ def main():
         # Admin credentials
         status, body = client.request("/query", "SHOW USERS", admin, password)
         error = body.get("error", "")
+        users_result = valid_result(body) if status == 200 else None
+        admin_created = False
         if status == 403 and BOOTSTRAP_ERROR in error:
             changes.append("create user %s (admin)" % admin)
+            admin_created = True
             if module.check_mode:
                 # Nothing else can be read until the admin exists
+                module.warn("InfluxDB has no admin user yet, so its databases, users and retention cannot be "
+                            "read: check mode lists all of them as new. Existing ones are kept.")
                 changes.extend(desc for desc, _ in plan(admin, {}, [], {}, databases, users, set(),
-                                                        check_grants=False))
+                                                        check_grants=False, allow_retention_decrease=True))
                 finish()
             apply(client, [("create user %s (admin)" % admin,
                             "CREATE USER %s WITH PASSWORD %s WITH ALL PRIVILEGES" % (ident(admin), string(password)),
@@ -582,7 +602,8 @@ def main():
             previous = p["admin_password_previous"]
             if previous is None:
                 fail("InfluxDB rejected the password for %s. To change the admin password, set "
-                     "admin_password_previous to the current one." % admin)
+                     "influxdb_admin_password_previous (the module's admin_password_previous) to the current one."
+                     % admin)
             status, body = client.request("/query", "SHOW USERS", admin, previous)
             if status == 401:
                 fail("InfluxDB rejected both admin_password and admin_password_previous for %s" % admin)
@@ -591,6 +612,7 @@ def main():
             elif status != 200:
                 raise InfluxDBError("unexpected response from InfluxDB, checking admin_password_previous: HTTP %s: %s"
                                     % (status, shorten(body.get("error", body))))
+            users_result = valid_result(body)
             changes.append("set password for %s" % admin)
             admin_queries.append(("set password for %s" % admin,
                                   "SET PASSWORD FOR %s = %s" % (ident(admin), string(p["admin_password"])),
@@ -603,10 +625,12 @@ def main():
             fail("unexpected response from InfluxDB: HTTP %s: %s" % (status, shorten(error or body)))
 
         # Current state
-        existing_users = dict(rows(client.query("SHOW USERS", admin, password)))
+        if users_result is None:
+            users_result = client.query("SHOW USERS", admin, password)
+        existing_users = dict(rows(users_result))
         if admin in existing_users and not existing_users[admin]:
             fail("admin_user %s is not an admin" % admin)
-        if admin not in existing_users and "create user %s (admin)" % admin not in changes:
+        if admin not in existing_users and not admin_created:
             # Authentication disabled: credentials are not checked, so the
             # admin may not exist yet
             changes.append("create user %s (admin)" % admin)
@@ -636,9 +660,11 @@ def main():
                 bad_passwords.add(name)
             elif status != 200:
                 raise InfluxDBError("checking the password of %s: HTTP %s" % (name, status))
-        if not auth_enabled and users:
-            warnings.append("InfluxDB authentication is disabled: passwords of existing users cannot be "
-                            "checked and are set only when a user is created.")
+        if not auth_enabled:
+            warnings.append("InfluxDB authentication is disabled: passwords of existing users, the admin's "
+                            "included, cannot be checked and are set only when a user is created.")
+            if p["admin_password_previous"] is not None:
+                warnings.append("influxdb_admin_password_previous is ignored while authentication is disabled.")
 
         current_retention = {}
         for name, retention in databases.items():
@@ -656,8 +682,16 @@ def main():
             if name in existing_users and not user["admin"] and user["grants"] is not None:
                 current_grants[name] = dict(rows(client.query("SHOW GRANTS FOR %s" % ident(name), admin, password)))
 
-        actions = plan(admin, existing_users, existing_databases, current_grants, databases, users,
-                       bad_passwords, p["exclusive"], current_retention, p["allow_retention_decrease"])
+        args = (admin, existing_users, existing_databases, current_grants, databases, users, bad_passwords,
+                p["exclusive"], current_retention)
+        try:
+            actions = plan(*args, allow_retention_decrease=p["allow_retention_decrease"])
+        except RetentionDecrease as e:
+            if not module.check_mode:
+                raise
+            # Show the decrease, so that it can be checked before allowing it
+            warnings.append("A run that is not in check mode fails: %s" % e)
+            actions = plan(*args, allow_retention_decrease=True)
         changes.extend(description for description, _ in actions)
 
         # Apply

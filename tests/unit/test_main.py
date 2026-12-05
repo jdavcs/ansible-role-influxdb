@@ -64,6 +64,7 @@ class FakeInfluxDB(object):
         self.databases = {}  # name -> [policy, duration, shard duration], as SHOW shows them
         self.grants = {}  # user -> {database: privilege}
         self.statements = []  # every statement that changed something
+        self.queries = []  # every statement
         self.faults = []
 
     def add_user(self, name, password, admin=False):
@@ -79,6 +80,7 @@ class FakeInfluxDB(object):
         self.faults.append((re.compile(pattern), status, body, applied, error, login))
 
     def send(self, path, query, user, password, method):
+        self.queries.append(query)
         for i, (pattern, status, body, applied, error, login) in enumerate(self.faults):
             sent = {"user": user, "password": password}
             if pattern.search(query or "") and all(sent[k] == v for k, v in login.items()):
@@ -271,7 +273,11 @@ class TestExisting(unittest.TestCase):
     def test_admin_password_rejected(self):
         r = run_module(self.fake, admin_password="new-pw")
         self.assertTrue(r.failed)
-        self.assertIn("admin_password_previous", r.result["msg"])
+        self.assertIn("set influxdb_admin_password_previous", r.result["msg"])
+
+    def test_users_read_once(self):
+        run_module(self.fake)
+        self.assertEqual(self.fake.queries.count("SHOW USERS"), 1)
 
     def test_admin_user_not_admin(self):
         self.fake.add_user("plain", "plain-pw")
@@ -298,6 +304,40 @@ class TestExisting(unittest.TestCase):
         self.assertTrue(r.failed)
         self.assertIn("db1 from 30d to 7d", r.result["msg"])
         self.assertEqual(self.fake.statements, [])
+
+
+class TestCheckModeAndWarnings(unittest.TestCase):
+    def test_check_mode_shows_retention_decrease(self):
+        # The README: check the decrease with --check --diff, then allow it
+        fake = FakeInfluxDB()
+        fake.add_user("admin", "admin-pw", admin=True)
+        fake.add_database("db1", "720h0m0s", "24h0m0s")
+        r = run_module(fake, check_mode=True, databases=[{"name": "db1", "retention": "7d"}])
+        self.assertFalse(r.failed, r.result)
+        self.assertEqual(r.result["changes"], ["set retention of db1 to 7d, shard 1d"])
+        self.assertTrue(any("db1 from 30d to 7d" in w and "influxdb_allow_retention_decrease" in w
+                            for w in r.warnings), r.warnings)
+        self.assertEqual(fake.statements, [])
+
+    def test_auth_disabled_warning_names_admin(self):
+        fake = FakeInfluxDB(auth=False)
+        fake.add_user("admin", "admin-pw", admin=True)
+        r = run_module(fake)
+        self.assertTrue(any("authentication is disabled" in w and "admin" in w for w in r.warnings), r.warnings)
+
+    def test_auth_disabled_previous_password_ignored(self):
+        fake = FakeInfluxDB(auth=False)
+        fake.add_user("admin", "admin-pw", admin=True)
+        r = run_module(fake, admin_password="new-pw", admin_password_previous="admin-pw")
+        self.assertFalse(r.failed, r.result)
+        self.assertTrue(any("influxdb_admin_password_previous" in w for w in r.warnings), r.warnings)
+
+    def test_bootstrap_check_mode_warns(self):
+        # e.g. enabling authentication on an existing InfluxDB: its databases cannot be read yet
+        fake = FakeInfluxDB()
+        r = run_module(fake, check_mode=True, databases=["telegraf"])
+        self.assertFalse(r.failed, r.result)
+        self.assertTrue(any("no admin user" in w for w in r.warnings), r.warnings)
 
 
 class TestInvalidInput(unittest.TestCase):

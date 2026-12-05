@@ -97,7 +97,8 @@ influxdb_users:
   data older than the new duration within 30 minutes. The role refuses it,
   failing before it changes anything, unless
   `influxdb_allow_retention_decrease` is true: set it for one run, after
-  checking the change with `--check --diff`. Lengthening a retention or
+  checking the change with `--check --diff` (check mode lists the decrease
+  and warns that a real run would fail). Lengthening a retention or
   changing only the shard duration deletes nothing.
 - `grants` lists all of a user's privileges: any others are revoked, and an
   empty list revokes all of them. Without `grants`, a user's privileges are
@@ -121,7 +122,10 @@ influxdb_users:
   timeout, a 5xx) is listed in `uncertain`, as it may or may not have
   been applied. The role reaches the API directly, ignoring `http_proxy`. Rerunning is safe: the module reads the current state first.
   Check mode needs InfluxDB to be installed and running: on a new host, the
-  role's first run cannot be checked.
+  role's first run cannot be checked. While InfluxDB has authentication on
+  and no admin user yet (as when turning authentication on for an existing
+  InfluxDB), nothing can be read: check mode lists every database and user as
+  new, and says so.
 
 ## Example Playbook
 

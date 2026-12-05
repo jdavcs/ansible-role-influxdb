@@ -218,7 +218,8 @@ class TestPlan(unittest.TestCase):
             self.plan(existing_databases=["db"], databases=[{"name": "db", "retention": "7d"}],
                       current_retention={"db": ("autogen", 30 * D, 1 * D)})
         self.assertIn("db from 30d to 7d", str(cm.exception))
-        self.assertIn("allow_retention_decrease", str(cm.exception))
+        self.assertIn("set influxdb_allow_retention_decrease", str(cm.exception))
+        self.assertEqual(cm.exception.decreases, ["db from 30d to 7d"])
 
     def test_retention_decrease_from_infinite_refused(self):
         with self.assertRaises(ValueError) as cm:

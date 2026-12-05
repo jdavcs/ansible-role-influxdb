@@ -172,7 +172,7 @@
       ansible.builtin.assert:
         that:
           - _wrong is failed
-          - "'set admin_password_previous' in _wrong.msg"
+          - "'set influxdb_admin_password_previous' in _wrong.msg"
           - _both_wrong is failed
           - "'rejected both' in _both_wrong.msg"
           - _not_admin is failed
