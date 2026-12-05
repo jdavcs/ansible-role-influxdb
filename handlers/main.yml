@@ -6,5 +6,5 @@
 
 - name: Restart influxdb
   ansible.builtin.systemd_service:
-    name: "{{ influxdb_service_name }}"
+    name: "{{ __influxdb_service_name }}"
     state: restarted

@@ -25,9 +25,9 @@ Changes since 0.1. The role is for InfluxDB 1.x.
   - `influxdb_user`: the package's unit always runs the service as
     `influxdb`. Set `influxdb_var_dir` for a non-standard data directory; the
     role creates it owned by `influxdb`.
-- `influxdb_conf_dir` and `influxdb_service_name` are fixed at
-  `/etc/influxdb` and `influxdb`: the package's start script reads only
-  `/etc/influxdb/influxdb.conf`.
+  - `influxdb_conf_dir`, `influxdb_service_name`: fixed at `/etc/influxdb`
+    and `influxdb`, the package's unit and start script. The start script
+    reads only `/etc/influxdb/influxdb.conf`.
 - Changed defaults. On upgrade, the configuration changes and InfluxDB
   restarts:
   - Usage reporting to InfluxData is off (`influxdb_reporting_disabled: true`;

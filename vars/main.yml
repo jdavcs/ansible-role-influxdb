@@ -1,7 +1,8 @@
 ---
-influxdb_service_name: influxdb
-# Fixed: the package's start script always reads /etc/influxdb/influxdb.conf
-influxdb_conf_dir: /etc/influxdb
+# Fixed by the package: its unit and its start script, which reads only
+# /etc/influxdb/influxdb.conf
+__influxdb_service_name: influxdb
+__influxdb_conf_dir: /etc/influxdb
 
 __influxdb_http_port: "{{ influxdb_http_bind_address.split(':')[-1] }}"
 influxdb_http_service_uri: "http://{{ influxdb_http_host }}:{{ __influxdb_http_port }}"
@@ -15,3 +16,5 @@ __influxdb_removed_vars:
   influxdb_ssl_certificate: *no_tls
   influxdb_ssl_certificate_key: *no_tls
   influxdb_user: the service always runs as influxdb; set influxdb_var_dir for a non-standard data directory
+  influxdb_conf_dir: fixed at /etc/influxdb, the only path the package's start script reads
+  influxdb_service_name: fixed at influxdb, the package's unit

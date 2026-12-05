@@ -32,7 +32,7 @@
 - name: Write the InfluxDB config
   ansible.builtin.template:
     src: influxdb.conf.j2
-    dest: "{{ influxdb_conf_dir }}/influxdb.conf"
+    dest: "{{ __influxdb_conf_dir }}/influxdb.conf"
     mode: "0644"
     backup: "{{ influxdb_backup_configs }}"
   notify:
@@ -43,13 +43,13 @@
 # (influxdata/influxdb#22803, fixed upstream but not in the 1.x package)
 - name: Create the service's drop-in directory
   ansible.builtin.file:
-    path: /etc/systemd/system/{{ influxdb_service_name }}.service.d
+    path: /etc/systemd/system/{{ __influxdb_service_name }}.service.d
     state: directory
     mode: "0755"
 
 - name: Set the service's start timeout
   ansible.builtin.copy:
-    dest: /etc/systemd/system/{{ influxdb_service_name }}.service.d/timeout.conf
+    dest: /etc/systemd/system/{{ __influxdb_service_name }}.service.d/timeout.conf
     content: |
       # Managed by Ansible
       [Service]
@@ -64,7 +64,7 @@
 
 - name: Ensure InfluxDB is started and running
   ansible.builtin.systemd_service:
-    name: "{{ influxdb_service_name }}"
+    name: "{{ __influxdb_service_name }}"
     state: started
     enabled: true
 

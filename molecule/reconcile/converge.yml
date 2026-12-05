@@ -194,6 +194,8 @@
             _db1_retention: 7d
             influxdb_https_enabled: true
             influxdb_user: influx
+            influxdb_conf_dir: /etc/influx
+            influxdb_service_name: influxd
           ansible.builtin.include_role:
             name: "{{ lookup('ansible.builtin.env', 'MOLECULE_PROJECT_DIRECTORY') }}"
 
@@ -201,12 +203,14 @@
           ansible.builtin.fail:
             msg: removed variables were accepted
       rescue:
-        - name: Assert the message names both variables
+        - name: Assert the message names each variable
           ansible.builtin.assert:
             that:
               - ansible_failed_task.name is search('no longer use')
               - "'influxdb_https_enabled' in ansible_failed_result.msg"
               - "'influxdb_user ' in ansible_failed_result.msg"
+              - "'influxdb_conf_dir' in ansible_failed_result.msg"
+              - "'influxdb_service_name' in ansible_failed_result.msg"
               - "'influxdb_ssl_certs' not in ansible_failed_result.msg"
             fail_msg: "{{ ansible_failed_task.name }}: {{ ansible_failed_result.msg }}"
 
