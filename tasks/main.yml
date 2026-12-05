@@ -35,6 +35,8 @@
     dest: "{{ __influxdb_conf_dir }}/influxdb.conf"
     mode: "0644"
     backup: "{{ influxdb_backup_configs }}"
+    # Catches syntax errors and invalid values, not unknown settings
+    validate: /usr/bin/influxd config -config %s
   notify:
     - Restart influxdb
 

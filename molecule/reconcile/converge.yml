@@ -214,6 +214,57 @@
               - "'influxdb_ssl_certs' not in ansible_failed_result.msg"
             fail_msg: "{{ ansible_failed_task.name }}: {{ ansible_failed_result.msg }}"
 
+- name: An invalid config is refused before it is written
+  hosts: all
+  become: true
+  tasks:
+    - name: Read the config
+      ansible.builtin.slurp:
+        src: /etc/influxdb/influxdb.conf
+      register: _conf_before
+
+    - name: Run the role with an invalid cache size
+      block:
+        - name: Include role
+          vars:
+            influxdb_admin_password: new-admin-pw
+            _telegraf_pw: new-telegraf-pw
+            _telegraf_db: db2
+            _grafana_admin: true
+            _db1_retention: 7d
+            influxdb_cache_max_memory_size: notasize
+            # Without the check, the restart fails: do not wait long for it
+            influxdb_systemd_start_timeout: 20s
+          ansible.builtin.include_role:
+            name: "{{ lookup('ansible.builtin.env', 'MOLECULE_PROJECT_DIRECTORY') }}"
+
+        - name: The role should have failed
+          ansible.builtin.fail:
+            msg: the invalid config was accepted
+      rescue:
+        - name: Assert the config task failed, naming the setting
+          ansible.builtin.assert:
+            that:
+              - ansible_failed_task.name == 'Write the InfluxDB config'
+              - ansible_failed_result.stderr is search('cache-max-memory-size')
+            fail_msg: "{{ ansible_failed_task.name }}: {{ ansible_failed_result.msg }}"
+
+    - name: Read the config again
+      ansible.builtin.slurp:
+        src: /etc/influxdb/influxdb.conf
+      register: _conf_after
+
+    - name: Read the service state
+      ansible.builtin.systemd_service:
+        name: influxdb
+      register: _unit
+
+    - name: Assert the config and the service are unchanged
+      ansible.builtin.assert:
+        that:
+          - _conf_after.content == _conf_before.content
+          - _unit.status.ActiveState == 'active'
+
 # The failure checks above left a user "plain" that is not in influxdb_users
 - name: Exclusive users in check mode
   hosts: all

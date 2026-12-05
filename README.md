@@ -18,7 +18,7 @@ which have a different API and access model).
 | influxdb_http_log_enabled | `false` ||
 | influxdb_query_log_enabled | `false` ||
 | influxdb_cache_max_memory_size | `1g` ||
-| influxdb_systemd_start_timeout | `infinity` | how long systemd waits for a start |
+| influxdb_systemd_start_timeout | `1h` | how long systemd waits for a start |
 | influxdb_auth_enabled | `false` ||
 | influxdb_http_host | `localhost` | host the role uses to reach the API |
 | influxdb_http_bind_address | `:8086` ||

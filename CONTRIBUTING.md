@@ -24,7 +24,7 @@ molecule test --all                            # every scenario
 | scenario | platforms | covers |
 |:---|:---|:---|
 | `default` | Rocky 9, Ubuntu 22.04 and 24.04, Debian 13 | install, config, auth, users, grants, name quoting, no start timeout, idempotence, check mode |
-| `reconcile` | Ubuntu 24.04 | changes on a second run: passwords (admin included), grants, admin flag, retention and its guard, exclusive users, failure messages, removed variables |
+| `reconcile` | Ubuntu 24.04 | changes on a second run: passwords (admin included), grants, admin flag, retention and its guard, exclusive users, failure messages, removed variables, invalid config refused |
 | `noauth` | Ubuntu 24.04 | authentication disabled, non-default data directory, a finite start timeout |
 | `telegraf` | Rocky 9, Ubuntu 24.04, Debian 13 | next to `dj-wasabi.telegraf`, which configures the same InfluxData repository: both repositories work, idempotence, check mode, Telegraf writes metrics with its own credentials |
 

@@ -56,10 +56,14 @@ Changes since 0.1. The role is for InfluxDB 1.x.
 - `influxdb_users_exclusive`, to drop users not in `influxdb_users` (never the
   admin user).
 - A systemd drop-in setting the service's start timeout
-  (`influxdb_systemd_start_timeout`, default `infinity`). The package's start
+  (`influxdb_systemd_start_timeout`, default `1h`). The package's start
   script waits for the HTTP API, and systemd's default 90s kills a large
   database that is still opening its shards
   ([influxdata/influxdb#22803](https://github.com/influxdata/influxdb/issues/22803)).
+  The timeout stays finite: the start script keeps waiting even if InfluxDB
+  has exited.
+- The config is checked with `influxd config` before it is written: a syntax
+  error or an invalid value fails the run and leaves the running config alone.
 - `influxdb_reporting_disabled`, `influxdb_http_log_enabled`,
   `influxdb_query_log_enabled`, `influxdb_cache_max_memory_size`,
   `influxdb_http_host`.

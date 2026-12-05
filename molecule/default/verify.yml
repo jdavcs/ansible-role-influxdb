@@ -24,7 +24,7 @@
     - name: Assert no start timeout
       ansible.builtin.assert:
         that:
-          - _unit.status.TimeoutStartUSec == 'infinity'
+          - _unit.status.TimeoutStartUSec == '1h'
         fail_msg: "{{ _unit.status.TimeoutStartUSec }}"
 
     # Every run of the service, including the one the package may start on
