@@ -18,11 +18,11 @@ influxdb_query_log_enabled: false
 influxdb_cache_max_memory_size: 1g
 
 influxdb_auth_enabled: false
-influxdb_https_enabled: false
 
+# InfluxDB serves plain HTTP: for remote clients, bind it to 127.0.0.1 and
+# put a TLS reverse proxy (nginx) in front
 influxdb_http_bind_address: ":8086"
-
-influxdb_http_protocol: "{{ influxdb_https_enabled | ternary('https://', 'http://') }}"
+# Host the role uses to reach the HTTP API on this machine
 influxdb_http_host: localhost
 
 # Configure the InfluxData package repository. Set to false if something else
@@ -45,5 +45,3 @@ influxdb_databases: []
 influxdb_allow_retention_decrease: false
 # Set to the current admin password for one run to change it
 # influxdb_admin_password_previous:
-# Verify the TLS certificate when the role talks to InfluxDB over https
-influxdb_validate_certs: true

@@ -19,11 +19,9 @@ which have a different API and access model).
 | influxdb_query_log_enabled | `false` ||
 | influxdb_cache_max_memory_size | `1g` ||
 | influxdb_auth_enabled | `false` ||
-| influxdb_https_enabled | `false` ||
-| influxdb_http_protocol | `http://` or `https://` ||
-| influxdb_http_host | `localhost` ||
+| influxdb_http_host | `localhost` | host the role uses to reach the API |
 | influxdb_http_bind_address | `:8086` ||
-| influxdb_http_service_uri | protocol + host + bind_address ||
+| influxdb_http_service_uri | `http://` + host + port of bind_address ||
 | influxdb_admin_user || yes|
 | influxdb_admin_password || yes |
 | influxdb_admin_password_previous || to change the admin password |
@@ -31,10 +29,10 @@ which have a different API and access model).
 | influxdb_users_exclusive | `false` ||
 | influxdb_databases | `[]` ||
 | influxdb_allow_retention_decrease | `false` | to shorten a retention |
-| influxdb_validate_certs | `true` ||
-| influxdb_ssl_certs |||
-| influxdb_ssl_certificate || yes, if `influxdb_ssl_certs` is defined |
-| influxdb_ssl_certificate_key || yes, if `influxdb_ssl_certs` is defined |
+
+InfluxDB serves plain HTTP: the role does not configure its built-in TLS.
+For clients on other hosts, bind InfluxDB to `127.0.0.1:8086` and put a TLS
+reverse proxy such as nginx in front of it.
 
 ## Users, databases and grants
 

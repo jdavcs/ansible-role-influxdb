@@ -45,17 +45,7 @@ bind-address = "127.0.0.1:8088"
   log-enabled = {{ influxdb_http_log_enabled | bool | lower }}
   write-tracing = false
   pprof-enabled = false
-{% if influxdb_ssl_certs is defined and influxdb_https_enabled %}
-  https-enabled = true
-  https-certificate = "{{ influxdb_conf_dir }}/influxdb.crt"
-  https-private-key = "{{ influxdb_conf_dir }}/influxdb.key"
-{% elif influxdb_ssl_certificate is defined and influxdb_https_enabled %}
-  https-enabled = true
-  https-certificate = "{{ influxdb_ssl_certificate }}"
-  https-private-key = "{{ influxdb_ssl_certificate_key }}"
-{% else %}
   https-enabled = false
-{% endif %}
   max-row-limit = 0
   max-connection-limit = 0
 

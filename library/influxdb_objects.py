@@ -20,13 +20,6 @@ options:
     description: Base URL of the InfluxDB HTTP API.
     type: str
     default: http://localhost:8086
-  validate_certs:
-    description: Verify the server's TLS certificate.
-    type: bool
-    default: true
-  ca_path:
-    description: CA certificate file to verify the server's certificate.
-    type: path
   admin_user:
     description: Admin user the module logs in as. Created if no users exist.
     type: str
@@ -369,8 +362,6 @@ class Client(object):
                 data=data,
                 method=method,
                 headers=headers,
-                validate_certs=self.module.params["validate_certs"],
-                ca_path=self.module.params["ca_path"],
                 timeout=30,
             )
             status, body = response.getcode(), response.read()
@@ -420,8 +411,6 @@ def main():
     module = AnsibleModule(
         argument_spec=dict(
             url=dict(type="str", default="http://localhost:8086"),
-            validate_certs=dict(type="bool", default=True),
-            ca_path=dict(type="path"),
             admin_user=dict(type="str", required=True),
             admin_password=dict(type="str", required=True, no_log=True),
             admin_password_previous=dict(type="str", no_log=True),
