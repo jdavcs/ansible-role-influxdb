@@ -64,7 +64,6 @@ class FakeInfluxDB(object):
         self.databases = {}  # name -> [policy, duration, shard duration], as SHOW shows them
         self.grants = {}  # user -> {database: privilege}
         self.statements = []  # every statement that changed something
-        self.queries = []  # every statement
         self.faults = []
 
     def add_user(self, name, password, admin=False):
@@ -80,7 +79,6 @@ class FakeInfluxDB(object):
         self.faults.append((re.compile(pattern), status, body, applied, error, login))
 
     def send(self, path, query, user, password, method):
-        self.queries.append(query)
         for i, (pattern, status, body, applied, error, login) in enumerate(self.faults):
             sent = {"user": user, "password": password}
             if pattern.search(query or "") and all(sent[k] == v for k, v in login.items()):
@@ -274,10 +272,6 @@ class TestExisting(unittest.TestCase):
         r = run_module(self.fake, admin_password="new-pw")
         self.assertTrue(r.failed)
         self.assertIn("set influxdb_admin_password_previous", r.result["msg"])
-
-    def test_users_read_once(self):
-        run_module(self.fake)
-        self.assertEqual(self.fake.queries.count("SHOW USERS"), 1)
 
     def test_admin_user_not_admin(self):
         self.fake.add_user("plain", "plain-pw")

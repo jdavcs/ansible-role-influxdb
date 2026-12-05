@@ -464,14 +464,6 @@ def json_object(raw):
     return data if isinstance(data, dict) else None
 
 
-def valid_result(body):
-    """The result of a well-formed, successful response body, or None."""
-    results = body.get("results")
-    if isinstance(results, list) and results and isinstance(results[0], dict) and "error" not in results[0]:
-        return results[0]
-    return None
-
-
 def apply(client, statements, applied):
     """Run (description, query, login user, login password) statements in
     order, appending each description to applied once InfluxDB has run it."""
@@ -542,7 +534,6 @@ def main():
         # Admin credentials
         status, body = client.request("/query", "SHOW USERS", admin, password)
         error = body.get("error", "")
-        users_result = valid_result(body) if status == 200 else None
         admin_created = False
         if status == 403 and BOOTSTRAP_ERROR in error:
             changes.append("create user %s (admin)" % admin)
@@ -571,7 +562,6 @@ def main():
             elif status != 200:
                 raise InfluxDBError("unexpected response from InfluxDB, checking admin_password_previous: HTTP %s: %s"
                                     % (status, shorten(body.get("error", body))))
-            users_result = valid_result(body)
             changes.append("set password for %s" % admin)
             admin_queries.append(("set password for %s" % admin,
                                   "SET PASSWORD FOR %s = %s" % (ident(admin), string(p["admin_password"])),
@@ -584,9 +574,7 @@ def main():
             fail("unexpected response from InfluxDB: HTTP %s: %s" % (status, shorten(error or body)))
 
         # Current state
-        if users_result is None:
-            users_result = client.query("SHOW USERS", admin, password)
-        existing_users = dict(rows(users_result))
+        existing_users = dict(rows(client.query("SHOW USERS", admin, password)))
         if admin in existing_users and not existing_users[admin]:
             fail("admin_user %s is not an admin" % admin)
         if admin not in existing_users and not admin_created:
