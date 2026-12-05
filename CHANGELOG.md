@@ -78,11 +78,15 @@ Changes since 0.1. The role is for InfluxDB 1.x.
 
 ### Fixed
 
+- `influxdb_upgrade` restarts InfluxDB when the package changes: the package
+  does not, so 0.1 left the old version running.
+- The role restarts InfluxDB with tasks instead of handlers, so it no longer
+  runs other roles' pending handlers (0.1 flushed all of them).
 - Users are created on a fresh install with auth enabled.
 - curl is installed on Debian and Ubuntu: the package's start script needs it,
   and without it the service start timed out.
 
 ### Development
 
-- Molecule scenarios: `default`, `reconcile`, `noauth`, `telegraf`; unit tests
-  for the module. See CONTRIBUTING.md.
+- Molecule scenarios: `default`, `reconcile`, `noauth`, `telegraf`,
+  `upgrade`; unit tests for the module. See CONTRIBUTING.md.

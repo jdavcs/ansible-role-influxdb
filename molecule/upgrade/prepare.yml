@@ -1,0 +1,48 @@
+---
+- name: Prepare an existing InfluxDB
+  hosts: all
+  become: true
+  tasks:
+    - name: Install the InfluxData signing key
+      ansible.builtin.get_url:
+        url: https://repos.influxdata.com/influxdata-archive.key
+        dest: /usr/share/keyrings/influxdata-archive.asc
+        mode: "0644"
+
+    - name: Add the InfluxData repository
+      ansible.builtin.copy:
+        dest: /etc/apt/sources.list.d/influxdata.sources
+        mode: "0644"
+        content: |
+          Types: deb
+          URIs: https://repos.influxdata.com/debian
+          Suites: stable
+          Components: main
+          Signed-By: /usr/share/keyrings/influxdata-archive.asc
+
+    - name: Install an older InfluxDB
+      ansible.builtin.apt:
+        name:
+          - curl
+          - influxdb={{ _old_version }}
+        update_cache: true
+
+    - name: Start it with the package's config
+      ansible.builtin.systemd_service:
+        name: influxdb
+        state: started
+
+    - name: Create a database (authentication is off in the package's config)
+      ansible.builtin.uri:
+        url: http://localhost:8086/query
+        method: POST
+        body_format: form-urlencoded
+        body:
+          q: CREATE DATABASE old
+
+    - name: Write a point
+      ansible.builtin.uri:
+        url: http://localhost:8086/write?db=old
+        method: POST
+        body: "m value=42"
+        status_code: 204

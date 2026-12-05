@@ -11,7 +11,7 @@ which have a different API and access model).
 | influxdb_repo_key_url | InfluxData archive key ||
 | influxdb_apt_repo_url | `https://repos.influxdata.com/debian` ||
 | influxdb_yum_repo_baseurl | `https://repos.influxdata.com/stable/$basearch/main` ||
-| influxdb_upgrade | `false` | upgrade the package to the latest 1.x |
+| influxdb_upgrade | `false` | upgrade the package to the latest 1.x, and restart InfluxDB |
 | influxdb_backup_configs | `false` | keep a backup of `influxdb.conf` when it changes |
 | influxdb_var_dir | `/var/lib/influxdb` ||
 | influxdb_reporting_disabled | `true` ||

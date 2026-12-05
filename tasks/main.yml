@@ -37,8 +37,7 @@
     backup: "{{ influxdb_backup_configs }}"
     # Catches syntax errors and invalid values, not unknown settings
     validate: /usr/bin/influxd config -config %s
-  notify:
-    - Restart influxdb
+  register: _influxdb_config
 
 # The package's start script waits for the HTTP API, and systemd kills it
 # after 90s by default: too short for a large database
@@ -57,12 +56,21 @@
       [Service]
       TimeoutStartSec={{ influxdb_systemd_start_timeout }}
     mode: "0644"
-  notify:
-    - Reload systemd
+  register: _influxdb_dropin
 
-# Force a restart in case connection params have changed
-- name: Flush handlers
-  ansible.builtin.meta: flush_handlers
+# Tasks, not handlers: a handler flush would also run other roles' handlers,
+# and the restart must come before the users and databases are managed
+- name: Reload systemd for the start timeout
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+  when: _influxdb_dropin is changed  # noqa: no-handler
+
+# The package does not restart InfluxDB when it is upgraded
+- name: Restart InfluxDB for a new config or package
+  ansible.builtin.systemd_service:
+    name: "{{ __influxdb_service_name }}"
+    state: restarted
+  when: _influxdb_config is changed or _influxdb_install is changed
 
 - name: Ensure InfluxDB is started and running
   ansible.builtin.systemd_service:

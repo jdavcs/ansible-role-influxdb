@@ -1,7 +1,7 @@
 ---
-# The role with authentication disabled (the role's default), a
-# non-default data directory and a finite start timeout. Single platform:
-# the logic under test is the HTTP API, not the OS.
+# The role with authentication disabled, a non-default data directory and a
+# shorter start timeout. Single platform: the logic under test is the HTTP
+# API, not the OS.
 # Collections only: the galaxy dependency warns when there is no roles file
 dependency:
   name: shell

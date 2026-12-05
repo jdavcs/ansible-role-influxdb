@@ -13,3 +13,4 @@
     name: influxdb
     state: "{{ 'latest' if influxdb_upgrade else 'present' }}"
     update_cache: true
+  register: _influxdb_install

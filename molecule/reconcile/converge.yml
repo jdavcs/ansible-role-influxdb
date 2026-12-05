@@ -265,6 +265,57 @@
           - _conf_after.content == _conf_before.content
           - _unit.status.ActiveState == 'active'
 
+- name: The role restarts InfluxDB itself, leaving other handlers alone
+  hosts: all
+  become: true
+  handlers:
+    - name: Another role's handler
+      ansible.builtin.file:
+        path: /tmp/other-handler-ran
+        state: touch
+        mode: "0644"
+  tasks:
+    - name: Notify a handler that is not the role's
+      ansible.builtin.debug:
+        msg: notify
+      changed_when: true
+      notify: Another role's handler
+
+    - name: Service state before
+      ansible.builtin.systemd_service:
+        name: influxdb
+      register: _before
+
+    - name: Include role with a changed config and start timeout
+      vars:
+        influxdb_admin_password: new-admin-pw
+        _telegraf_pw: new-telegraf-pw
+        _telegraf_db: db2
+        _grafana_admin: true
+        _db1_retention: 7d
+        influxdb_query_log_enabled: true
+        influxdb_systemd_start_timeout: 2h
+      ansible.builtin.include_role:
+        name: "{{ lookup('ansible.builtin.env', 'MOLECULE_PROJECT_DIRECTORY') }}"
+
+    - name: Did the other handler run
+      ansible.builtin.stat:
+        path: /tmp/other-handler-ran
+      register: _other
+
+    - name: Service state after
+      ansible.builtin.systemd_service:
+        name: influxdb
+      register: _after
+
+    - name: Assert InfluxDB restarted with the new timeout, and the other handler is still pending
+      ansible.builtin.assert:
+        that:
+          - not _other.stat.exists
+          - _after.status.ActiveEnterTimestampMonotonic | int > _before.status.ActiveEnterTimestampMonotonic | int
+          - _after.status.ActiveState == 'active'
+          - _after.status.TimeoutStartUSec == '2h'
+
 # The failure checks above left a user "plain" that is not in influxdb_users
 - name: Exclusive users in check mode
   hosts: all

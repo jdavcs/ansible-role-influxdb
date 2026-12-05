@@ -1,0 +1,20 @@
+---
+# First the role takes over the running InfluxDB without upgrading it, so
+# that the second run changes the package and nothing else
+- name: Take over the existing InfluxDB
+  hosts: all
+  become: true
+  tasks:
+    - name: Include role
+      ansible.builtin.include_role:
+        name: "{{ lookup('ansible.builtin.env', 'MOLECULE_PROJECT_DIRECTORY') }}"
+
+- name: Upgrade InfluxDB
+  hosts: all
+  become: true
+  tasks:
+    - name: Include role
+      vars:
+        influxdb_upgrade: true
+      ansible.builtin.include_role:
+        name: "{{ lookup('ansible.builtin.env', 'MOLECULE_PROJECT_DIRECTORY') }}"

@@ -1,0 +1,40 @@
+---
+- name: Verify
+  hosts: all
+  become: true
+  tasks:
+    - name: Installed package version
+      ansible.builtin.command: dpkg-query -W -f '${Version}' influxdb
+      register: _installed
+      changed_when: false
+
+    - name: Version of the running InfluxDB
+      ansible.builtin.uri:
+        url: http://localhost:8086/ping
+        status_code: 204
+      register: _ping
+
+    - name: Assert InfluxDB was upgraded and runs the upgraded version
+      ansible.builtin.assert:
+        that:
+          - _installed.stdout is version(_old_version, '>')
+          - _installed.stdout.startswith(_ping.x_influxdb_version ~ '-')
+        fail_msg: "installed {{ _installed.stdout }}, running {{ _ping.x_influxdb_version }}"
+
+    - name: Read the point written before the role
+      ansible.builtin.uri:
+        url: http://localhost:8086/query?db=old
+        method: POST
+        body_format: form-urlencoded
+        body:
+          q: SELECT value FROM m
+        url_username: "{{ influxdb_admin_user }}"
+        url_password: "{{ influxdb_admin_password }}"
+        force_basic_auth: true
+      register: _points
+
+    - name: Assert the data survived
+      ansible.builtin.assert:
+        that:
+          - _points.json.results[0].series[0]['values'][0][1] == 42
+        fail_msg: "{{ _points.json | to_json }}"
