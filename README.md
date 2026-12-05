@@ -5,14 +5,14 @@ which have a different API and access model).
 
 ## Role Variables
 
-| variable | default | required |
-|:---|:---|:---:|
+| variable | default | notes |
+|:---|:---|:---|
 | influxdb_manage_repo | `true` ||
 | influxdb_repo_key_url | InfluxData archive key ||
 | influxdb_apt_repo_url | `https://repos.influxdata.com/debian` ||
 | influxdb_yum_repo_baseurl | `https://repos.influxdata.com/stable/$basearch/main` ||
-| influxdb_upgrade | `false` ||
-| influxdb_backup_configs | `false` ||
+| influxdb_upgrade | `false` | upgrade the package to the latest 1.x |
+| influxdb_backup_configs | `false` | keep a backup of `influxdb.conf` when it changes |
 | influxdb_var_dir | `/var/lib/influxdb` ||
 | influxdb_reporting_disabled | `true` ||
 | influxdb_http_log_enabled | `false` ||
@@ -22,8 +22,8 @@ which have a different API and access model).
 | influxdb_http_host | `localhost` | host the role uses to reach the API |
 | influxdb_http_bind_address | `:8086` ||
 | influxdb_http_service_uri | `http://` + host + port of bind_address ||
-| influxdb_admin_user || yes|
-| influxdb_admin_password || yes |
+| influxdb_admin_user || required |
+| influxdb_admin_password || required |
 | influxdb_admin_password_previous || to change the admin password |
 | influxdb_users | `[]` ||
 | influxdb_users_exclusive | `false` ||
@@ -95,11 +95,20 @@ influxdb_users:
 
 ## Example Playbook
 
-```
-- hosts: servers
+```yaml
+- hosts: monitoring
   roles:
-     - role: jdavcs.influxdb
+    - role: galaxyproject.influxdb
+      vars:
+        influxdb_http_bind_address: "127.0.0.1:8086"
+        influxdb_auth_enabled: true
+        influxdb_admin_user: admin
+        influxdb_admin_password: "{{ vault_influxdb_admin_password }}"
 ```
+
+## Development
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for running the tests.
 
 ## License
 

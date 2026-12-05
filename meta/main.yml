@@ -8,28 +8,18 @@ galaxy_info:
   license: MIT
   min_ansible_version: "2.15"
   github_branch: main
+  # The platforms tested in molecule/default
   platforms:
     - name: EL
       versions:
-        - all
-    - name: GenericUNIX
-      versions:
-        - all
-    - name: Fedora
-      versions:
-        - all
-    - name: Amazon
-      versions:
-        - all
+        - "9"
     - name: Ubuntu
       versions:
-        - all
-    - name: GenericLinux
-      versions:
-        - all
+        - jammy
+        - noble
     - name: Debian
       versions:
-        - all
+        - trixie
   galaxy_tags:
     - system
     - influxdb
