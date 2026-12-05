@@ -1,0 +1,78 @@
+# Changelog
+
+## Unreleased (1.0.0)
+
+Changes since 0.1. The role is for InfluxDB 1.x.
+
+### Upgrading from 0.1
+
+- `influxdb_admin_user` and `influxdb_admin_password` are required. The role
+  logs in as this user; in 0.1 it logged in as the first entry of
+  `influxdb_users`. Move that entry to the admin variables. The admin user need
+  not be listed in `influxdb_users`.
+- The role no longer installs the `influxdb` Python package with pip and no
+  longer needs `community.general`: users, databases and grants are managed by
+  a module in the role that uses only the standard library.
+- The role configures the InfluxData package repository itself. 0.1 relied on
+  `dj-wasabi.telegraf` to do it. Both can run on one host (tested with
+  `dj-wasabi.telegraf` 0.15.0); see "Package repository" in the README. Set
+  `influxdb_manage_repo: false` if something else manages the repository.
+- Variables the role no longer uses fail the run, naming what to do instead:
+  - `influxdb_https_enabled`, `influxdb_http_protocol`, `influxdb_ssl_certs`,
+    `influxdb_ssl_certificate`, `influxdb_ssl_certificate_key`: InfluxDB's
+    built-in TLS is no longer configured. InfluxDB serves plain HTTP; put a
+    TLS reverse proxy in front for remote clients.
+  - `influxdb_user`: the package's unit always runs the service as
+    `influxdb`. Set `influxdb_var_dir` for a non-standard data directory; the
+    role creates it owned by `influxdb`.
+- `influxdb_conf_dir` and `influxdb_service_name` are fixed at
+  `/etc/influxdb` and `influxdb`: the package's start script reads only
+  `/etc/influxdb/influxdb.conf`.
+- Changed defaults. On upgrade, the configuration changes and InfluxDB
+  restarts:
+  - Usage reporting to InfluxData is off (`influxdb_reporting_disabled: true`;
+    0.1 always sent it).
+  - The HTTP access log and the query log are off (`influxdb_http_log_enabled`,
+    `influxdb_query_log_enabled`; 0.1 always logged both).
+  - The write cache is 1g (`influxdb_cache_max_memory_size`, InfluxDB's
+    default; 0.1 used 128m).
+  - `auth-enabled` follows `influxdb_auth_enabled` alone; 0.1 also required
+    `influxdb_users` to be defined.
+  - `hostname`, `join`, `wal-logging-enabled` and `[ifql]` are no longer
+    written: they are not InfluxDB 1.x settings.
+- systemd's start timeout for InfluxDB is removed (see Added).
+- Supported platforms: EL 9, Ubuntu 22.04 and 24.04, Debian 13 (the tested
+  ones).
+
+### Added
+
+- Databases (`influxdb_databases`), with an optional retention and shard
+  duration for each. The database's default retention policy is changed in
+  place. Shortening a retention deletes data and is refused unless
+  `influxdb_allow_retention_decrease` is set.
+- Grants and the admin flag of each user are kept in line with
+  `influxdb_users`; changed passwords are updated.
+- `influxdb_admin_password_previous`, to change the admin password.
+- `influxdb_users_exclusive`, to drop users not in `influxdb_users` (never the
+  admin user).
+- A systemd drop-in setting the service's start timeout
+  (`influxdb_systemd_start_timeout`, default `infinity`). The package's start
+  script waits for the HTTP API, and systemd's default 90s kills a large
+  database that is still opening its shards
+  ([influxdata/influxdb#22803](https://github.com/influxdata/influxdb/issues/22803)).
+- `influxdb_reporting_disabled`, `influxdb_http_log_enabled`,
+  `influxdb_query_log_enabled`, `influxdb_cache_max_memory_size`,
+  `influxdb_http_host`.
+- Check mode and diff mode for users, databases and grants. A run that is
+  refused changes nothing; a run that fails reports the changes it applied.
+
+### Fixed
+
+- Users are created on a fresh install with auth enabled.
+- curl is installed on Debian and Ubuntu: the package's start script needs it,
+  and without it the service start timed out.
+
+### Development
+
+- Molecule scenarios: `default`, `reconcile`, `noauth`, `telegraf`; unit tests
+  for the module. See CONTRIBUTING.md.
