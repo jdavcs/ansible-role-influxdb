@@ -6,10 +6,13 @@ Changes since 0.1. The role is for InfluxDB 1.x.
 
 ### Upgrading from 0.1
 
+Servers on `usegalaxy_org.stats` or `usegalaxy_eu.influxdb`: see
+[MIGRATING.md](MIGRATING.md).
+
 - `influxdb_admin_user` and `influxdb_admin_password` are required. The role
   logs in as this user; in 0.1 it logged in as the first entry of
-  `influxdb_users`. Move that entry to the admin variables. The admin user need
-  not be listed in `influxdb_users`.
+  `influxdb_users`. Move that entry to the admin variables: the admin user
+  must not be listed in `influxdb_users`.
 - The role no longer installs the `influxdb` Python package with pip and no
   longer needs `community.general`: users, databases and grants are managed by
   a module in the role that uses only the standard library.

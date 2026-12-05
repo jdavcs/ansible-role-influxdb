@@ -3,6 +3,9 @@
 Ansible role for installing and configuring InfluxDB 1.x (not 2.x or 3.x,
 which have a different API and access model).
 
+Migrating a server from `usegalaxy_org.stats` or `usegalaxy_eu.influxdb`:
+see [MIGRATING.md](MIGRATING.md).
+
 ## Role Variables
 
 | variable | default | notes |
@@ -13,7 +16,7 @@ which have a different API and access model).
 | influxdb_yum_repo_baseurl | `https://repos.influxdata.com/stable/$basearch/main` ||
 | influxdb_upgrade | `false` | upgrade the package to the latest 1.x, and restart InfluxDB |
 | influxdb_backup_configs | `false` | keep a backup of `influxdb.conf` when it changes |
-| influxdb_var_dir | `/var/lib/influxdb` ||
+| influxdb_var_dir | `/var/lib/influxdb` | changing it does not move the data: see [MIGRATING.md](MIGRATING.md#changing-the-data-directory) |
 | influxdb_reporting_disabled | `true` ||
 | influxdb_http_log_enabled | `false` ||
 | influxdb_query_log_enabled | `false` ||
@@ -38,11 +41,13 @@ on other hosts, put a TLS reverse proxy such as nginx in front of it. Setting
 ## Package repository
 
 The role configures the InfluxData repository (`influxdb_manage_repo`).
-`dj-wasabi.telegraf` configures the same repository under other names. Both
-use the key path `/usr/share/keyrings/influxdata-archive.asc`, so apt accepts
-both, in either order; `molecule/telegraf` tests this. apt refuses one
-repository URL with different key paths, so a Telegraf role version that
-moves its key would break apt: rerun that scenario when changing its version.
+`dj-wasabi.telegraf` (0.15.0 or later) configures the same repository under
+other names. Both use the key path
+`/usr/share/keyrings/influxdata-archive.asc`, so apt accepts both:
+`molecule/telegraf` runs the Telegraf role first, then this role, then both
+again. apt refuses one repository URL with different key paths, so a
+Telegraf role version that moves its key would break apt: rerun that
+scenario when changing its version. 0.14.x fetches an expired key on EL.
 To have a single owner instead, set `influxdb_manage_repo: false` and run the
 Telegraf role first.
 

@@ -40,8 +40,8 @@
           - _unit.status.TimeoutStartUSec == '1h'
         fail_msg: "{{ _unit.status.TimeoutStartUSec }}"
 
-    # Every run of the service, including the one the package may start on
-    # install: the role's config must be in place before that
+    # Every run of the service since the install (the packages do not start
+    # it, so the first run already has the role's config)
     - name: Log of all InfluxDB runs
       ansible.builtin.command: journalctl --no-pager -o cat -u influxdb
       register: _journal_all
