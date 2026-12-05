@@ -10,7 +10,7 @@ dependency:
     bash -c "ansible-galaxy role install --force
     -r ${MOLECULE_PROJECT_DIRECTORY}/molecule/telegraf/requirements.yml
     -p ${MOLECULE_EPHEMERAL_DIRECTORY}/roles
-    && ansible-galaxy collection install
+    && ANSIBLE_COLLECTIONS_PATH=${MOLECULE_EPHEMERAL_DIRECTORY}/collections ansible-galaxy collection install
     -r ${MOLECULE_PROJECT_DIRECTORY}/molecule/telegraf/collections.yml
     -p ${MOLECULE_EPHEMERAL_DIRECTORY}/collections"
 driver:

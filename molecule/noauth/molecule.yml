@@ -2,10 +2,10 @@
 # The role with authentication disabled (the role's default), a
 # non-default data directory and a finite start timeout. Single platform:
 # the logic under test is the HTTP API, not the OS.
+# Collections only: the galaxy dependency warns when there is no roles file
 dependency:
-  name: galaxy
-  options:
-    requirements-file: ${MOLECULE_PROJECT_DIRECTORY}/molecule/default/collections.yml
+  name: shell
+  command: ansible-galaxy collection install -r ${MOLECULE_PROJECT_DIRECTORY}/molecule/default/collections.yml
 driver:
   name: docker
 platforms:
