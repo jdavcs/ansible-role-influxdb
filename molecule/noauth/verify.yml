@@ -3,6 +3,17 @@
   hosts: all
   become: true
   tasks:
+    - name: Start timeout of the service
+      ansible.builtin.systemd_service:
+        name: influxdb
+      register: _unit
+
+    - name: Assert the configured start timeout
+      ansible.builtin.assert:
+        that:
+          - _unit.status.TimeoutStartUSec == '10min'
+        fail_msg: "{{ _unit.status.TimeoutStartUSec }}"
+
     - name: Queries work without credentials
       ansible.builtin.uri:
         url: http://localhost:8086/query

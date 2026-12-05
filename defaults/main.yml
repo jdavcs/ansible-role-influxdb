@@ -16,6 +16,9 @@ influxdb_query_log_enabled: false
 # Max size of the in-memory write cache per shard; writes are rejected when
 # it is full. InfluxDB's default
 influxdb_cache_max_memory_size: 1g
+# How long systemd waits for InfluxDB to start (TimeoutStartSec). A large
+# database can take many minutes to open its shards
+influxdb_systemd_start_timeout: infinity
 
 influxdb_auth_enabled: false
 

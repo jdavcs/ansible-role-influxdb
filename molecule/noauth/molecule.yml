@@ -1,7 +1,7 @@
 ---
-# The role with authentication disabled (the role's default) and a
-# non-default data directory. Single platform: the logic under test is the
-# HTTP API, not the OS.
+# The role with authentication disabled (the role's default), a
+# non-default data directory and a finite start timeout. Single platform:
+# the logic under test is the HTTP API, not the OS.
 dependency:
   name: galaxy
   options:
@@ -28,6 +28,7 @@ provisioner:
         influxdb_auth_enabled: false
         # non-default data directory
         influxdb_var_dir: /srv/influxdb
+        influxdb_systemd_start_timeout: 10min
         influxdb_admin_user: admin
         influxdb_admin_password: noauth-admin-pw
         influxdb_databases: [db1]

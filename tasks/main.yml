@@ -38,6 +38,26 @@
   notify:
     - Restart influxdb
 
+# The package's start script waits for the HTTP API, and systemd kills it
+# after 90s by default: too short for a large database
+# (influxdata/influxdb#22803, fixed upstream but not in the 1.x package)
+- name: Create the service's drop-in directory
+  ansible.builtin.file:
+    path: /etc/systemd/system/{{ influxdb_service_name }}.service.d
+    state: directory
+    mode: "0755"
+
+- name: Set the service's start timeout
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/{{ influxdb_service_name }}.service.d/timeout.conf
+    content: |
+      # Managed by Ansible
+      [Service]
+      TimeoutStartSec={{ influxdb_systemd_start_timeout }}
+    mode: "0644"
+  notify:
+    - Reload systemd
+
 # Force a restart in case connection params have changed
 - name: Flush handlers
   ansible.builtin.meta: flush_handlers
