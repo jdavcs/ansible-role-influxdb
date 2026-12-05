@@ -4,7 +4,6 @@ Run from the role directory: python -m unittest discover -s tests/unit
 """
 import io
 import os
-import socket
 import sys
 import unittest
 from types import SimpleNamespace
@@ -15,7 +14,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "library"
 
 import influxdb_objects  # noqa: E402
 from influxdb_objects import (  # noqa: E402
-    Client, InfluxDBError, MayHaveApplied, UnknownOutcome, apply, default_shard_duration, ident,
+    Client, InfluxDBError, apply, default_shard_duration, ident,
     normalize_databases, normalize_users, parse_duration, plan, string)
 
 H = 3600 * 10**9
@@ -426,41 +425,6 @@ class TestClient(unittest.TestCase):
         message = self.assertQueryFails(502, b"x" * 5000, "HTTP 502")
         self.assertLess(len(message), 400)
 
-    def assertOutcome(self, status, body, unknown):
-        with self.assertRaises(InfluxDBError) as cm:
-            self.client(status, body).query("CREATE DATABASE a", "admin", "pw")
-        self.assertEqual(isinstance(cm.exception, UnknownOutcome), unknown, str(cm.exception))
-
-    def test_influxdb_errors_are_definite(self):
-        self.assertOutcome(200, b'{"results": [{"error": "boom"}]}', False)
-        self.assertOutcome(400, b'{"error": "bad query"}', False)
-        self.assertOutcome(401, b'{"error": "authorization failed"}', False)
-
-    def test_server_errors_are_unknown(self):
-        # A 5xx may come after the statement ran (a timeout behind a proxy)
-        self.assertOutcome(500, b'{"error": "timeout"}', True)
-        self.assertOutcome(503, b'{"error": "unavailable"}', True)
-
-    def test_errors_without_a_message_are_unknown(self):
-        self.assertOutcome(400, b'{"error": null}', True)
-        self.assertOutcome(400, b'{"error": ""}', True)
-        self.assertOutcome(400, b'{}', True)
-
-    def test_unreadable_responses_are_unknown(self):
-        # A proxy timed out waiting for InfluxDB, or something else answered
-        self.assertOutcome(504, b"<html>Gateway Timeout</html>", True)
-        self.assertOutcome(502, b"", True)
-        self.assertOutcome(200, b"<html>hello</html>", True)
-        self.assertOutcome(200, b'{"results": []}', True)
-
-    def test_no_response_is_unknown(self):
-        def fake_open_url(url, **kwargs):
-            raise TimeoutError("timed out")
-        with mock.patch.object(influxdb_objects, "open_url", fake_open_url):
-            client = Client(SimpleNamespace(params={"url": "http://influxdb:8086"}))
-            with self.assertRaisesRegex(UnknownOutcome, "timed out"):
-                client.query("CREATE DATABASE a", "admin", "pw")
-
     def open_url_raising(self, error):
         def fake_open_url(url, **kwargs):
             raise error
@@ -469,24 +433,11 @@ class TestClient(unittest.TestCase):
         self.addCleanup(patcher.stop)
         return Client(SimpleNamespace(params={"url": "http://influxdb:8086"}))
 
-    def test_lost_error_body_is_unknown(self):
-        class BrokenBody(io.BytesIO):
-            def read(self, *args):
-                raise ConnectionResetError("connection reset")
-        client = self.open_url_raising(HTTPError("http://influxdb:8086/query", 500, "error", {}, BrokenBody()))
-        with self.assertRaisesRegex(UnknownOutcome, "connection reset"):
-            client.query("CREATE DATABASE a", "admin", "pw")
-
-    def test_not_sent_is_definite(self):
-        # Nothing reached InfluxDB: not an unknown outcome
-        for error in (URLError(ConnectionRefusedError(111, "Connection refused")),
-                      URLError(socket.gaierror(-2, "Name or service not known")),
-                      ConnectionRefusedError(111, "Connection refused")):
+    def test_no_response(self):
+        for error in (URLError(ConnectionRefusedError(111, "Connection refused")), TimeoutError("timed out")):
             client = self.open_url_raising(error)
-            with self.assertRaises(InfluxDBError) as cm:
+            with self.assertRaisesRegex(InfluxDBError, "no response from http://influxdb:8086"):
                 client.query("CREATE DATABASE a", "admin", "pw")
-            self.assertNotIsInstance(cm.exception, UnknownOutcome, error)
-            self.assertIn("cannot reach", str(cm.exception))
 
     def test_no_proxy_no_redirects(self):
         # The API is on this host; a proxy from the environment would see the credentials
@@ -534,18 +485,7 @@ class TestApply(unittest.TestCase):
         client, applied = FakeClient(2, InfluxDBError("database exists")), []
         with self.assertRaises(InfluxDBError) as cm:
             apply(client, self.statements, applied)
-        self.assertNotIsInstance(cm.exception, MayHaveApplied)
         self.assertEqual(str(cm.exception), "database exists")
-        self.assertEqual(applied, ["create a"])
-        self.assertEqual(len(client.sent), 2)
-
-    def test_unknown_outcome_named(self):
-        client, applied = FakeClient(2, UnknownOutcome("no response from InfluxDB: timed out")), []
-        with self.assertRaises(MayHaveApplied) as cm:
-            apply(client, self.statements, applied)
-        self.assertEqual(cm.exception.description, "create b")
-        self.assertIn("create b may have been applied", str(cm.exception))
-        self.assertIn("timed out", str(cm.exception))
         self.assertEqual(applied, ["create a"])
         self.assertEqual(len(client.sent), 2)
 

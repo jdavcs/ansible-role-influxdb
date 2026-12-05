@@ -100,20 +100,11 @@ changes:
   type: list
   elements: str
   sample: ["create user telegraf", "grant WRITE on telegraf to telegraf"]
-uncertain:
-  description: >-
-    On failure, a change that was sent but whose response was lost or
-    unreadable: it may or may not have been applied, and is not in changes.
-  returned: when the response to a change was lost
-  type: list
-  elements: str
-  sample: ["set password for telegraf"]
 """
 
 import base64
 import json
 import re
-import socket
 import traceback
 
 from urllib.error import HTTPError
@@ -131,24 +122,12 @@ class InfluxDBError(Exception):
     pass
 
 
-class UnknownOutcome(InfluxDBError):
-    """A request may have reached InfluxDB, but its response was lost or is
-    not InfluxDB's: a statement sent with it may or may not have been run."""
-
-
 class RetentionDecrease(ValueError):
     def __init__(self, decreases):
         ValueError.__init__(self, "shortening a retention deletes the data older than the new duration (%s); set "
                                   "influxdb_allow_retention_decrease (the module's allow_retention_decrease) to do it"
                             % ", ".join(decreases))
         self.decreases = decreases
-
-
-class MayHaveApplied(InfluxDBError):
-    def __init__(self, description, cause):
-        InfluxDBError.__init__(self, "%s may have been applied (%s); rerun to see the current state"
-                               % (description, cause))
-        self.description = description
 
 
 # ---------------------------------------------------------------------------
@@ -442,36 +421,25 @@ class Client(object):
             )
             status, body = response.getcode(), response.read()
         except HTTPError as e:
-            try:
-                status, body = e.code, e.read()
-            except Exception as read_error:
-                raise UnknownOutcome("HTTP %s from %s, then: %s" % (e.code, self.url, read_error))
+            status, body = e.code, e.read()
         except Exception as e:
-            if not_sent(e):
-                raise InfluxDBError("cannot reach %s: %s" % (self.url, e))
-            # timeout, reset connection, ...: the request may have arrived
-            raise UnknownOutcome("no response from %s: %s" % (self.url, e))
+            raise InfluxDBError("no response from %s: %s" % (self.url, e))
         return status, body
 
     def query(self, query, user, password):
-        """Run a statement that must succeed. Returns its result dict.
-
-        Raises InfluxDBError if InfluxDB refused it, UnknownOutcome if the
-        response does not say."""
+        """Run a statement that must succeed. Returns its result dict, or
+        raises InfluxDBError."""
         status, raw = self.send("/query", query, user, password, "POST")
         body = json_object(raw)
         if status != 200:
             error = body.get("error") if body is not None else None
-            if 400 <= status < 500 and isinstance(error, str) and error:
-                raise InfluxDBError("HTTP %s: %s" % (status, shorten(error)))
-            # A 5xx (e.g. a proxy's 502 or 504) or a response that does not
-            # say why: InfluxDB may have run the statement
-            raise UnknownOutcome("unexpected response from InfluxDB: HTTP %s: %s"
-                                 % (status, shorten(text(raw).strip() or "empty response")))
+            if not (isinstance(error, str) and error):
+                error = text(raw).strip() or "empty response"
+            raise InfluxDBError("HTTP %s: %s" % (status, shorten(error)))
         results = (body or {}).get("results")
         if not isinstance(results, list) or not results or not isinstance(results[0], dict):
-            raise UnknownOutcome("unexpected response from InfluxDB: %s"
-                                 % shorten(text(raw).strip() or "empty response"))
+            raise InfluxDBError("unexpected response from InfluxDB: %s"
+                                % shorten(text(raw).strip() or "empty response"))
         result = results[0]
         if "error" in result:
             raise InfluxDBError(result["error"])
@@ -496,12 +464,6 @@ def json_object(raw):
     return data if isinstance(data, dict) else None
 
 
-def not_sent(error):
-    """Whether a request failed before anything was sent."""
-    reason = getattr(error, "reason", error)
-    return isinstance(reason, (ConnectionRefusedError, socket.gaierror))
-
-
 def valid_result(body):
     """The result of a well-formed, successful response body, or None."""
     results = body.get("results")
@@ -514,10 +476,7 @@ def apply(client, statements, applied):
     """Run (description, query, login user, login password) statements in
     order, appending each description to applied once InfluxDB has run it."""
     for description, query, user, password in statements:
-        try:
-            client.query(query, user, password)
-        except UnknownOutcome as e:
-            raise MayHaveApplied(description, e)
+        client.query(query, user, password)
         applied.append(description)
 
 
@@ -702,8 +661,6 @@ def main():
         for warning in warnings:
             module.warn(warning)
         finish()
-    except MayHaveApplied as e:
-        fail(str(e), uncertain=[e.description])
     except (InfluxDBError, ValueError) as e:
         fail(str(e))
     except Exception as e:  # a response of an unexpected shape, or a bug: still report what was applied

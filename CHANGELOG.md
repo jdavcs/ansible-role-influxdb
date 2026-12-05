@@ -83,9 +83,7 @@ Servers on `usegalaxy_org.stats` or `usegalaxy_eu.influxdb`: see
 - Check mode and diff mode for users, databases and grants. A run that is
   refused changes nothing; a run that fails reports the changes it applied
   (and `changed` if there are any), also when InfluxDB, or a proxy in front of
-  it, sends an unexpected response. A change whose response was lost (a
-  timeout, a 5xx) is listed in `uncertain`; one that was never sent
-  (connection refused) is not.
+  it, sends an unexpected response.
 - Check mode shows a retention decrease, with a warning that a real run
   fails unless it is allowed.
 - The role reaches the API directly: an `http_proxy` in the environment,

@@ -15,7 +15,7 @@ from ansible.module_utils import basic
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "library"))
 
 import influxdb_objects  # noqa: E402
-from influxdb_objects import UnknownOutcome  # noqa: E402
+from influxdb_objects import InfluxDBError  # noqa: E402
 
 try:
     from ansible.module_utils.testing import patch_module_args
@@ -365,13 +365,6 @@ class TestResponses(unittest.TestCase):
         self.fake = FakeInfluxDB()
         self.fake.add_user("admin", "admin-pw", admin=True)
 
-    def test_bootstrap_lost_response_uncertain(self):
-        fake = FakeInfluxDB()
-        fake.fault(r'^CREATE USER "admin"', applied=True, error=UnknownOutcome("no response: timed out"))
-        r = run_module(fake)
-        self.assertTrue(r.failed)
-        self.assertEqual(r.result["uncertain"], ["create user admin (admin)"])
-
     def test_auth_check_server_error_fails(self):
         # Not taken for "authentication disabled", which skips the password checks
         self.fake.fault(r"^SHOW DATABASES$", status=503, body=b"<html>unavailable</html>", user=None)
@@ -402,14 +395,15 @@ class TestResponses(unittest.TestCase):
 
 
 class TestLostResponse(unittest.TestCase):
-    def test_change_reported_uncertain(self):
+    def test_rerun_after_lost_response(self):
+        # The statement ran but its response was lost: a rerun reads the current state
         fake = FakeInfluxDB()
         fake.add_user("admin", "admin-pw", admin=True)
-        fake.fault(r"^CREATE USER \"telegraf\"", applied=True, error=UnknownOutcome("no response: timed out"))
+        fake.fault(r"^CREATE USER \"telegraf\"", applied=True, error=InfluxDBError("no response: timed out"))
         r = run_module(fake, databases=["telegraf"], users=[TELEGRAF])
         self.assertTrue(r.failed)
+        self.assertIn("timed out", r.result["msg"])
         self.assertEqual(r.result["changes"], ["create database telegraf"])
-        self.assertEqual(r.result["uncertain"], ["create user telegraf"])
         # Rerunning picks up where it stopped
         r = run_module(fake, databases=["telegraf"], users=[TELEGRAF])
         self.assertFalse(r.failed, r.result)
